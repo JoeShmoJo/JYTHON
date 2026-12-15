@@ -1,0 +1,1 @@
+The Detroit Upper RO capacity was extended down to elevation 1370' so that the upper and lower RO flow could be combined before outlet re-allocation post processing. 
