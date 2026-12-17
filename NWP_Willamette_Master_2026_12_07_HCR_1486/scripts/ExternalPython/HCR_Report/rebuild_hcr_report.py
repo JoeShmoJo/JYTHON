@@ -214,10 +214,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plots", type=Path)
     parser.add_argument("watershed", type=Path)
+    parser.add_argument("--inputs", type=Path, help="Hydropower input folder")
     args = parser.parse_args()
     plots, watershed = args.plots.resolve(), args.watershed.resolve()
     sim = watershed / "rss" / "HCR_IRRM_2027"
-    inputs = watershed / "scripts" / "ExternalPython" / "Hydropower_Estimate"
+    inputs = args.inputs or watershed / "scripts" / "ExternalPython" / "Hydropower_Estimate"
     for path in [sim / "simulation.dss", sim / "ALL_D.csv.gz",
                  *(sim / f"ALL_D_trial{i}.csv.gz" for i in (1, 2, 3))]:
         if not path.is_file():
