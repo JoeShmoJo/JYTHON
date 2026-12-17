@@ -36,12 +36,26 @@
       try {
         const layout = JSON.parse(JSON.stringify(plot.layout));
         const title = layout.title?.text || "plot";
-        if (!includeTitle.checked) layout.title = { ...layout.title, text: "" };
+        const bounds = plot.getBoundingClientRect();
+        let height = Math.round(bounds.height);
+        if (!includeTitle.checked) {
+          layout.title = { ...layout.title, text: "" };
+          const current = plot._fullLayout._size;
+          const legend = plot.querySelector(".infolayer .legend")?.getBoundingClientRect();
+          const above = legend ? current.t - (legend.top - bounds.top) : 0;
+          const below = legend ? legend.bottom - (bounds.bottom - current.b) : 0;
+          const top = Math.ceil(Math.max(14, above + 8));
+          const bottom = Math.ceil(Math.max(48, below + 8));
+          height = Math.max(120, height - current.t - current.b + top + bottom);
+          layout.margin = { ...layout.margin, t: top, b: bottom };
+          for (const key of Object.keys(layout)) {
+            if (/^[xy]axis\d*$/.test(key)) layout[key].automargin = true;
+          }
+        }
         // Export the current trace visibility and the current native legend coordinates.
         await Plotly.downloadImage({ data: plot.data, layout }, {
           format: "png", scale: 2,
-          width: Math.round(plot.getBoundingClientRect().width),
-          height: Math.round(plot.getBoundingClientRect().height),
+          width: Math.round(bounds.width), height,
           filename: title.replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_+|_+$/g, "")
         });
       } catch (error) {
