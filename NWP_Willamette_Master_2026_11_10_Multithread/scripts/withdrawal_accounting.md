@@ -1,122 +1,67 @@
-# WithdrawalAccountingSV native post-process pilot
+# WithdrawalAccountingSV daily accounting
 
-Use a pilot alternative with demand included in the release targets and
-explicit diversions removed. The report uses the native CleanUp tab like
-PostProcess_CSV. It does not edit DSS, route flows or change operating rules.
+Keep the working native CleanUp call to `withdrawal_accounting.postprocess(network)`.
+With ResSim closed, use tools/install_withdrawal_methods.py on the watershed root.
+The installer verifies the expected rule return sites, backs up changed files,
+adds read-only observations to local rules and adds the method to ALL_D if absent.
+Existing explicit choices are preserved. Restart ResSim after installation.
 
-## Windows installation
-
-Close ResSim. Use the Windows checkout containing this revision. Change $live
-if the operating watershed is elsewhere. The block copies only the helper and
-prints the three editor source paths. A missing withdrawalAccounting setting
-defaults to off, just like the false entry in scripts/alt_config/_default.txt.
-
-If you installed the earlier controller version, move externalSVs/WithdrawalAccountingSV.py
-and any matching compiled file outside scripts, remove its compute options row
-and remove any earlier custom withdrawal hook from ControllerExternalSV.cleanup.
-Keep the existing controller and its other registrations. The controller
-auto-discovers matching module names even without a CSV entry.
-
-```powershell
-$ErrorActionPreference = 'Stop'
-Set-Location -LiteralPath 'C:\Projects\A_Recent_Projects\JYTHON'
-$src = 'NWP_Willamette_Master_2026_11_10_Multithread'
-$live = Join-Path $PWD 'NWP_Willamette_Master_2026_12_22_WATruns'
-$module = 'scripts/withdrawal_accounting.py'
-$network = "$src/rss/networks/Default/scripts"
-$tabs = foreach ($phase in 'init','main','cleanup') { "$network/WithdrawalAccountingSV_$phase.py" }
-$paths = @("$src/$module") + $tabs
-git ls-files --error-unmatch -- $paths
-if ($LASTEXITCODE -ne 0) { throw 'Missing tracked pilot files.' }
-git diff --exit-code --stat HEAD -- $paths
-if ($LASTEXITCODE -ne 0) { throw 'Review local source differences first.' }
-$external = Join-Path $live 'scripts/externalSVs'
-$checks = @("$external/ControllerExternalSV.py","$external/_externalSV_Compute_Options.csv")
-if ((Get-ChildItem -LiteralPath $external -Filter 'WithdrawalAccountingSV*') -or
-    (Select-String -LiteralPath $checks -Pattern 'withdrawal_accounting|withdrawalAccounting')) {
-    throw 'Review the previous controller installation before continuing.'
-}
-$target = Join-Path $live $module
-$source = Join-Path $src $module
-if ((Test-Path -LiteralPath $target) -and
-    ((Get-FileHash -LiteralPath $source).Hash -ne (Get-FileHash -LiteralPath $target).Hash)) {
-    throw "Preserve and review the existing $target first."
-}
-if (!(Test-Path -LiteralPath $target)) { Copy-Item -LiteralPath $source -Destination $target }
-$summary = @("Module $target") + $tabs
-$summary
-$summary | Set-Clipboard
-```
-
-## ResSim editor
-
-Use the existing WithdrawalAccountingSV in Default. Select Jython Script,
-Code for both parameter fields, and check **Compute As Post Process**.
-Replace the tabs with their corresponding files from the printed paths.
-Initialization returns Constants.TRUE. Main contains only pass. CleanUp
-imports postprocess from withdrawal_accounting and calls postprocess(network).
-No Big Cliff initialization or controller registration is needed for this SV.
-Save the network, update the simulation from it and restart ResSim.
-
-Add this line to the pilot alternative override (e.g. scripts/alt_config/ALL_D.txt).
+Use a daily alternative with diversion elements removed. The 2070 site mix is
+specific to the non-Base workbook at 28bd121. Configure scripts/alt_config/ALL_D.txt
+with one entry for each setting.
 
 ```hjson
 withdrawalAccounting: true
+withdrawalShortfallMethod: "both"
 withdrawalConfigCSV: "scripts/externalRules/WithdrawalConfig.csv"
 diversionConfigCSV: "scripts/externalRules/DiversionConfig_ALT.csv"
 ```
 
-Run a short summer compute. Verify one Withdrawal accounting message and one
-report for this compute. The offline test executes the native scripts with
-simulated inputs and cannot verify ResSim scheduling with the checkbox enabled.
-If no report appears, check the simulation's network version, effective flag,
-and log for import errors or missing CleanUp execution. Remove the override
-and repeat to check that the new compute ID produces no report.
+* **priority** (default) retains tributary minimum first. The project fraction is
+  (actual release minus tributary minimum) divided by the withdrawal target,
+  bounded to 0–1. Zero demand receives fraction 1. Use Foster outflow for Green Peter.
+* **shared** uses the last observed daily combined minimum and mainstem augmentation
+  rule outputs. Divide the cuts maximum by the larger target and cap at 1.
+  A zero target or inactive cut gives fraction 1. A zero active limit against a
+  positive target gives fraction 0. Actual release remains diagnostic only.
+  Green Peter uses its own rule outputs after the Foster mass balance.
+* **both** runs each accounting method on the same compute. No rule value is
+  changed. No routing or DSS modification occurs. Shared delivery is an accounting
+  assumption and can exceed physically available release.
 
-Look beside the simulation DSS for withdrawals_<sanitized F-part>_<compute ID>.csv.
-Match the ID to the current modelReports JSON and check the row count and
-timestamps against the computed Flow-OUT series. A .partial file indicates an
-incomplete write. Invalid releases or mismatched axes fail cleanup when enabled.
+The observers store the final daily evaluations on Alternative_Setup under the
+compute ID. No cut rule exists for Hills Creek in the reference network. A rule
+explicitly returning None is inactive. A missing cut evaluation on a demand day
+also leaves demand intact and generates a warning. Check these warnings before
+using results. Absent expected rule streams or an active cap with incomplete
+targets stop shared reporting. Compare recorded rule fields to ResSim plots
+on selected dates, especially if the rule stack is re-evaluated.
 
-## Local control point QA
+For each reach, use the storage-weighted mean of its supplier fractions.
+Green Peter includes Foster. Reach 11 excludes Fall Creek. Reach 1 up and down
+use the same supplier mix on their own schedules. The unexplained Reach 1
+difference is never assigned to either site. The monthly protected fraction
+is the MI permits value divided by the unrounded live value at the corresponding
+Div-Return Paste reference, separately for diversion and return. Apply this
+mix to the rounded schedule. Only the balance is reduced. This assumes same-day
+scaling for storage-supported returns. Rebuild the lookup before changing scenarios.
 
-Use these overrides only in a network with physical diversions removed.
-Avoid duplicate keys. Flow cuts are optional for accounting. Confirm the
-effective schedules in the matched report. The None schedules are unsuitable
-for testing summer deliveries.
+## Outputs and checks
 
-Each of 19 original junctions has __original, __withdrawn, __returned and
-__adjusted in cfs. The positive returned magnitude is the opposite sign of
-the individual Return columns. Adjusted = original - withdrawn + returned.
-These are independent same-step corrections, with no propagation or routing.
-For example, Detroit_OUT loses Diversion 3, and No Santiam_at Mehama gains
-Return 3. Salem includes its own local adjustments only. Do not interpret
-these as cumulative downstream impacts or actual augmentation deliveries.
-Negative results remain visible and trigger a count in the log.
-For each row, sum original minus adjusted across the 19 points and compare
-with the signed sum of all Diversion and Return columns, allowing rounding.
+Priority writes withdrawals_<F-part>_<compute ID>.csv (205 columns). Shared adds
+the prefix shared_ and 40 fields (combined, augmentation, limit, target for ten
+projects). Blank limits indicate no recorded cap. Minimum deficit and above
+combined remain physical diagnostics. Junction values use original minus local
+withdrawals plus local returns, retaining negative results for inspection.
 
-## Interpretation
+Run tools/withdrawal_review.py with the watershed root. It matches the newest
+ALL_D-----0 compute ID in PostProcessWithdrawalsTest, checks schedules, shares,
+arithmetic and junction balances, and builds one dashboard per method. Both
+also writes daily comparison_cfs and water-year comparison_AF tables next to
+the priority report. Positive shared minus priority net means more net water
+removed under shared. Review excludes an initial all-zero release boundary
+and Oct–Dec 1935 only. Include an explicit method in the effective configuration
+so the reviewer can distinguish legacy outputs. Avoid the old helper installer.
 
-Each timestep uses the release at the pool, except Green Peter uses Foster
-outflow because the target is at Foster. Check that Detroit at 1,368 cfs on
-July 2 with shipped schedules gives minimum 1,200, demand 336, delivered 168,
-shortage 168, fraction 0.5, Diversion 3 at 73 and Return 3 at -27.5 cfs.
-
-* Minimum gets first priority. Any deficit below it is reported separately.
-* Demand gets the remaining flow up to its scheduled amount.
-* above_combined is surplus potentially available to Salem and Albany.
-  It does not identify the purpose of a release or measure mainstem compliance.
-* The numbered fractions use summed deliveries divided by summed demands
-  over participating projects upstream of each diversion in the exported
-  network. Each matching return gets the same fraction and keeps its negative
-  sign. Positive site flows are withdrawals. All flows are cfs.
-* Zero group demand leaves schedules unchanged, including winter returns.
-  Do not use this as a zero-diversion scenario. February 29 uses February 28.
-* Groups overlap and include serial projects. The fractions approximate
-  availability without travel time, return lags or a source-to-site water
-  balance. Site reductions need not sum to reservoir shortages. Revisit these
-  weights against the demand workbook before using results for allocation.
-
-From scripts, run `jython -B externalRules/_offline_tests/check_withdrawal_accounting.py`
-for synthetic network checks with the shipped tables and network export.
+Run the Jython test from scripts with
+`jython -B externalRules/_offline_tests/check_withdrawal_accounting.py`.

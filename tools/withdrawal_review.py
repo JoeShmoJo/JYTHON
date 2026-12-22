@@ -1,58 +1,12 @@
-"""Install the verified native helper or review the latest ALL_D daily compute.
+"""Review the latest ALL_D daily compute.
 Run from the JYTHON checkout. No branch switch, network edits or DSS writes.
 """
 import argparse
 import csv
-import datetime as dt
 import json
-import os
 from pathlib import Path
-import re
-import shutil
-import subprocess
-import tempfile
 
 SOURCE = 'NWP_Willamette_Master_2026_11_10_Multithread/scripts/withdrawal_accounting.py'
-VERSIONS = {
-    '129': 'e80a6f5aa24bd97cfcbee4ba8c1646b0f0aedc23',
-    '205': '61be4e2ddce5d84c2e1405f1d92b98b77a6fabd4',
-}
-
-
-def normalized(data):
-    return data.replace(b'\r\n', b'\n')
-
-
-def sync(root, install):
-    target = root / 'scripts' / 'withdrawal_accounting.py'
-    versions = {k: subprocess.check_output(['git', 'show', ref + ':' + SOURCE])
-                for k, ref in VERSIONS.items()}
-    before = target.read_bytes() if target.exists() else None
-    current = next((k for k, v in versions.items()
-                    if before is not None and normalized(before) == normalized(v)),
-                   'missing' if before is None else 'local changes')
-    print('Installed before check:', current, '|', target)
-    if install and current != '205':
-        if current == 'local changes':
-            raise SystemExit('Stopped to preserve an unrecognized local script.')
-        if before is not None:
-            backup = target.with_suffix('.py.bak_' + dt.datetime.now().strftime('%Y%m%d_%H%M%S_%f'))
-            shutil.copy2(target, backup)
-            print('Backup:', backup)
-        with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
-            tmp.write(versions['205'])
-        staging = Path(tmp.name)
-        try:
-            if staging.read_bytes() != versions['205']:
-                raise RuntimeError('Staging verification failed')
-            os.replace(staging, target)
-        finally:
-            staging.unlink(missing_ok=True)
-    if target.exists() and normalized(target.read_bytes()) == normalized(versions['205']):
-        print('Verified 205-column helper. Restart ResSim after installation.')
-    elif install:
-        raise RuntimeError('Installed file verification failed')
-    return versions['205'].decode()
 
 
 def latest(sim):
@@ -67,7 +21,9 @@ def latest(sim):
     print('Newest report:', report.name)
     for key in ('withdrawalAccounting', 'withdrawalConfigCSV', 'diversionConfigCSV', 'cutMinFlowsActive'):
         print(key, config.get(key, 'unspecified'))
-    path = sim / ('withdrawals_' + report.stem + '.csv')
+    mode = config.get('withdrawalShortfallMethod','priority').lower()
+    print('Method:', mode)
+    path = sim / (('shared_' if mode == 'shared' else '') + 'withdrawals_' + report.stem + '.csv')
     if not path.exists():
         print('No matching CSV. Partial file exists:', Path(str(path)+'.partial').exists())
         return None, config
@@ -91,9 +47,15 @@ def review(root, path, config, source):
     x = pd.read_csv(path, sep=None, engine='python')
     width = len(x.columns)
     projects = [k.split('__')[0] for k in x if k.endswith('__release')]
-    points = sorted(set(point for pair in locations.values() for point in pair)) if width == 205 else []
-    if width not in (129, 205) or len(projects) != 10 or x.empty:
+    points = sorted(set(point for pair in locations.values() for point in pair)) if width in (205,245) else []
+    if width not in (129, 205, 245) or len(projects) != 10 or x.empty:
         raise ValueError('Unexpected daily withdrawal schema')
+    shared = width == 245
+    allocated = shared or 'withdrawalShortfallMethod' in config
+    if allocated:
+        import runpy
+        lookup = runpy.run_path(str(Path(__file__).resolve().parents[1] / SOURCE.replace(
+            'withdrawal_accounting.py','withdrawal_allocations.py')))
     stamp = x.pop('Timestamp').astype(str).str.strip()
     if stamp.str.fullmatch(r'\d+(?:\.0+)?').all():
         dates = pd.to_datetime(stamp.astype(float), unit='D', origin='1899-12-30') - pd.Timedelta(days=1)
@@ -112,7 +74,8 @@ def review(root, path, config, source):
     omitted = int(warmup.sum())
     if omitted:
         x = x.loc[~warmup].copy()
-    if x.empty or not np.isfinite(x.to_numpy(dtype=float)).all():
+    numeric = x.drop(columns=list(x.filter(regex='__(limit|combined|augmentation)$')))
+    if x.empty or not np.isfinite(numeric.to_numpy(dtype=float)).all():
         raise ValueError('No usable intervals or missing numeric values')
     print('Daily intervals:', len(x), 'First all-zero boundary excluded:', bool(excluded))
     def table(key):
@@ -135,18 +98,33 @@ def review(root, path, config, source):
         check(k+'minimum', minimum[p])
         check(k+'demand', demand[p])
         delivery = np.minimum((q-m).clip(lower=0), d)
+        ratio = (delivery/d).fillna(1)
+        if shared:
+            combined, aug, limit = (x[k+field] for field in ('combined','augmentation','limit'))
+            target = np.maximum(combined.fillna(0), aug.fillna(0))
+            check(k+'target',target)
+            if (limit.notna() & (combined.isna() | aug.isna())).any():
+                failures.append(p+' incomplete rule inputs')
+            ratio = (limit/target.where(target>0)).fillna(1).clip(0,1)
+            delivery = d * ratio
         check(k+'delivered', delivery)
         check(k+'shortage', d-delivery)
         check(k+'minimum_deficit', (m-q).clip(lower=0))
         check(k+'above_combined', (q-m-d).clip(lower=0))
-        check(k+'fraction', (delivery/d).fillna(1))
+        check(k+'fraction', ratio)
     for key, pair in locations.items():
         factor = x[key+'__fraction']
+        if allocated:
+            suppliers = lookup['GROUPS'][key]
+            storage = lookup['STORAGE']
+            weighted = sum(x[p+'__fraction']*storage[p] for p in suppliers)
+            check(key+'__fraction', weighted/sum(storage[p] for p in suppliers))
         if not factor.between(0,1).all():
             failures.append(key+' fraction')
         for prefix in ('Diversion ', 'Return '):
             name = prefix + key
-            check(name, sites[name]*factor)
+            protected = np.take(lookup['PERMIT'][name],x.index.month-1) if allocated else 0.
+            check(name, sites[name]*(factor+(1-factor)*protected))
             x['scheduled '+name] = sites[name]
     negatives = 0
     for point in points:
@@ -175,6 +153,9 @@ def review(root, path, config, source):
     out = path.with_suffix('.review.html')
     out.write_text(page, encoding='utf-8')
     print('Dashboard:', out)
+    if failures:
+        raise ValueError(status)
+    return x
 
 
 if __name__ == '__main__':
@@ -184,7 +165,32 @@ if __name__ == '__main__':
     parser.add_argument('--simulation', default='PostProcessWithdrawalsTest')
     args = parser.parse_args()
     root = args.watershed.resolve(strict=True)
-    source = sync(root, args.install)
+    if args.install:
+        parser.error('Use install_withdrawal_methods.py to install the current scripts')
+    source = (Path(__file__).resolve().parents[1] / SOURCE).read_text(encoding='utf-8')
     path, config = latest(root / 'rss' / args.simulation)
+    if not path:
+        raise SystemExit('No completed output for this compute')
     if path:
-        review(root, path, config, source)
+        primary = review(root, path, config, source)
+        if config.get('withdrawalShortfallMethod','').lower() == 'both':
+            other = path.with_name('shared_'+path.name)
+            shared = review(root,other,config,source)
+            if not primary.index.equals(shared.index):
+                raise ValueError('Daily comparison dates differ')
+            import pandas as pd
+            daily = {}
+            for method, frame in [('priority',primary),('shared',shared)]:
+                for prefix,sign in [('Diversion ',1),('Return ',-1)]:
+                    daily[method+' '+prefix.strip()] = sign*frame.filter(regex='^'+prefix).sum(axis=1)
+                daily[method+' net'] = daily[method+' Diversion']-daily[method+' Return']
+            daily = pd.DataFrame(daily)
+            daily['shared minus priority net'] = daily['shared net']-daily['priority net']
+            wy = daily.index.year+(daily.index.month>=10)
+            annual = daily.groupby(wy).sum()*240/121
+            annual.index.name = 'Water year'
+            annual.insert(0,'Days',daily.groupby(wy).size())
+            annual.to_csv(path.with_suffix('.comparison_AF.csv'))
+            daily.to_csv(path.with_suffix('.comparison_cfs.csv'),index_label='Date')
+            print('Water year comparison in acre-feet (last five)')
+            print(annual.tail().round(1).to_string())

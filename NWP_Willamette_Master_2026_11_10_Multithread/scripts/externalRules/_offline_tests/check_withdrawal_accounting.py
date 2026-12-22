@@ -23,6 +23,7 @@ class Time(object):
     def compareTimes(self, other):
         return (self.date - other.date).days
 
+    def year(self): return self.date.year
     def month(self): return self.date.month
     def day(self): return self.date.day
     def dayOfYear(self): return self.date.timetuple().tm_yday
@@ -41,6 +42,7 @@ sys.modules["NWDJyLib.cTimes"].getHecTimeFromRuntimestep = None
 sys.modules["hec.script"] = types.ModuleType("hec.script")
 sys.modules["hec.script"].Constants = type("Constants", (), {"TRUE": True})
 import withdrawal_accounting as wa
+from withdrawal_observations import observe_rule
 from externalRules import MinFlowPlusWithdrawal as rule
 
 
@@ -56,6 +58,7 @@ class Series(object):
 
 
 class Network(object):
+    def varPut(self, k, v): self.settings[k] = v
     def varExists(self, key): return key in self.settings
 
     def __init__(self, folder):
@@ -101,6 +104,8 @@ class Accounting(unittest.TestCase):
             node = "junction:" + elements["diversion:Diversion " + key]["junction"]
             upstream = [p for p in wa.PROJECTS if node in
                         elements["reservoir:" + p]["downstreamElements"]]
+            if key == "11":
+                upstream.remove("Fall Creek")
             self.assertEqual(set(group), set(upstream))
 
     def run_cleanup(self, net):
@@ -115,8 +120,7 @@ class Accounting(unittest.TestCase):
         execfile(prefix + "cleanup.py", scope)
         files = os.listdir(folder)
         if files:
-            self.assertEqual(files, ["withdrawals_C_01_A_abc.csv"])
-            return os.path.join(folder, files[0])
+            return os.path.join(folder, "withdrawals_C_01_A_abc.csv")
 
     def test_no_controller_registration(self):
         root = os.path.join(ROOT, "scripts/externalSVs")
@@ -131,6 +135,46 @@ class Accounting(unittest.TestCase):
         self.assertIsNone(self.run_cleanup(net))
         self.assertEqual(os.listdir(folder), [])
 
+    def test_methods(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        net = Network(folder)
+        net.settings.update(withdrawalAccounting=True, withdrawalShortfallMethod="both")
+        sys.modules["NWDJyLib.cTimes"].getHecTimeFromRuntimestep = lambda t: t
+        class Rule(object):
+            def getReservoirElement(self): return self
+        ruleobj = Rule()
+        for p in wa.PROJECTS:
+            ruleobj._name = p
+            for day in range(2,5):
+                for k, v in (("combined", 1500), ("augmentation", 2000),
+                             ("limit", {2:1500,3:None,4:0}[day] if p=="Detroit" else None)):
+                    observe_rule(net, ruleobj, Time(day), k, v)
+        path = self.run_cleanup(net)
+        with open(os.path.join(folder, "shared_"+os.path.basename(path))) as src:
+            a,b,c = list(csv.DictReader(src))
+        self.assertEqual(float(a["Detroit__fraction"]), .75)
+        self.assertAlmostEqual(float(a["Diversion 3"]), 146*(.75+.25*.360662232949))
+        self.assertEqual(float(b["Diversion 3"]), 146.)
+        self.assertAlmostEqual(float(c["Return 3"]), -55*.524170154793)
+        self.assertEqual(float(b["Detroit__release"]), 900.)
+        self.assertEqual(float(a["11__fraction"]), 1.)
+        self.assertEqual(float(a["Detroit__target"]), 2000.)
+        self.assertEqual(float(a["Detroit__shortage"]),84.)
+        self.assertAlmostEqual(float(a["Detroit_OUT__adjusted"]),5000-float(a["Diversion 3"]))
+        self.assertEqual(len(a),245)
+        self.assertTrue(os.path.exists(path))
+
+    def test_shared_boundaries(self):
+        a = wa.account(0, 10, 5)
+        for combined, aug, limit, expected in [(0,0,0,1.),(20,10,10,.5),(15,10,20,1.)]:
+            b = wa.shared_account(a,dict(combined=combined,augmentation=aug,limit=limit))
+            self.assertEqual(b["fraction"],expected)
+        self.assertRaises(ValueError,wa.shared_account,a,dict(limit=1))
+        self.assertRaises(ValueError,wa.shared_account,a,dict(limit=-1e38))
+        self.assertEqual(wa.scale("Diversion 2",7,42.,0.),0.)
+        self.assertEqual(sum(wa.STORAGE.values()),1591498.)
+
     def test_report(self):
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder)
@@ -140,11 +184,13 @@ class Accounting(unittest.TestCase):
         with open(path) as src:
             a, b, c = list(csv.DictReader(src))
         self.assertEqual(float(a["Detroit__fraction"]), .5)
-        self.assertEqual(float(a["Diversion 3"]), 73.)
-        self.assertEqual(float(a["Return 3"]), -27.5)
-        self.assertEqual(float(a["Detroit_OUT__adjusted"]), 4927.)
-        self.assertEqual(float(a["No Santiam_at Mehama__adjusted"]), 5027.5)
-        self.assertEqual(float(b["Detroit_OUT__adjusted"]), 5000.)
+        w = 146*(.5+.5*.360662232949)
+        r = 55*(.5+.5*.524170154793)
+        self.assertAlmostEqual(float(a["Diversion 3"]), w)
+        self.assertAlmostEqual(float(a["Return 3"]), -r)
+        self.assertAlmostEqual(float(a["Detroit_OUT__adjusted"]), 5000-w)
+        self.assertAlmostEqual(float(a["No Santiam_at Mehama__adjusted"]), 5000+r)
+        self.assertAlmostEqual(float(b["Detroit_OUT__adjusted"]), 5000-146*.360662232949)
         self.assertEqual(float(c["Detroit_OUT__adjusted"]), 4854.)
         for row in (a, b, c):
             self.assertAlmostEqual(float(row["MF Willamette_at Jasper__adjusted"]),
@@ -156,9 +202,9 @@ class Accounting(unittest.TestCase):
                 sum(float(row[p+"__original"]) - float(row[p+"__adjusted"]) for p in points),
                 sum(float(row[n]) for n in row if n.startswith(("Diversion ", "Return "))), 5)
         self.assertEqual(float(a["Green Peter__fraction"]), 1.)
-        self.assertAlmostEqual(float(a["2__fraction"]), (168.+308)/644)
+        self.assertAlmostEqual(float(a["2__fraction"]), 1.-.5*281600/556300)
         self.assertEqual(float(b["Detroit__minimum_deficit"]), 300.)
-        self.assertEqual(float(b["Diversion 3"]), 0.)
+        self.assertAlmostEqual(float(b["Diversion 3"]), 146*.360662232949)
         self.assertEqual(float(c["Detroit__above_combined"]), 64.)
         self.assertEqual(float(c["Return 3"]), -55.)
 

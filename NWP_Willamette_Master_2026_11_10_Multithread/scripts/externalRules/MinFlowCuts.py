@@ -72,6 +72,8 @@ def initRuleScript(currentRule, network):
 
 def runRuleScript(currentRule, network, currentRuntimestep):
     if currentRule.varExists("active") and not currentRule.varGet("active"):
+        from withdrawal_observations import observe_rule
+        observe_rule(network, currentRule, currentRuntimestep, "limit", None)
         return None
     resvName = currentRule.getReservoirElement().toString()
     curHT = getHecTimeFromRuntimestep(currentRuntimestep)
@@ -81,6 +83,8 @@ def runRuleScript(currentRule, network, currentRuntimestep):
     residualVolRegressionSV = network.getStateVariable("ResidualVolumeRegressionsSV").varGet("thisSV")
     regParamDict = residualVolRegressionSV.getRegressionDict(resvName, curHT)
     if regParamDict is None: #not defined for this date
+        from withdrawal_observations import observe_rule
+        observe_rule(network, currentRule, currentRuntimestep, "limit", None)
         return None
     #Get input to regression
     prevUnregVol = residualVolRegressionSV.getPrevUnregVol(resvName, curHT) #kaf
@@ -99,6 +103,8 @@ def runRuleScript(currentRule, network, currentRuntimestep):
     sep30Time.setYearMonthDay(curHT.year(), 9, 30, 1440)
     daysTo30Sep = curDayHT.computeNumberIntervals(sep30Time, 1440)+1
     if daysTo30Sep <= 0: #After the target date, ignore
+        from withdrawal_observations import observe_rule
+        observe_rule(network, currentRule, currentRuntimestep, "limit", None)
         return None
     
     #Find the release that will put us just at the target storage on 30 Sep with the assumed inflow
@@ -125,6 +131,8 @@ def runRuleScript(currentRule, network, currentRuntimestep):
     # Take the highest of the limits
     releaseLimit = max(0, lowestMin, qRuleCurve, release30Sep)
     opValue = OpValue()
+    from withdrawal_observations import observe_rule
+    observe_rule(network, currentRule, currentRuntimestep, "limit", releaseLimit)
     opValue.init(OpRule.RULETYPE_MAX, releaseLimit)
     
     if DEBUG:

@@ -2,6 +2,8 @@
 import csv
 import os
 import re
+from withdrawal_allocations import STORAGE, PERMIT, PROJECTS, GROUPS
+from withdrawal_observations import selection, observation_key, daily_key
 from itertools import izip
 from java.nio.file import Files, Paths, StandardOpenOption
 from java.nio.charset import StandardCharsets
@@ -11,25 +13,18 @@ def postprocess(network):
     if (setup.varExists("withdrawalAccounting") and
             str(setup.varGet("withdrawalAccounting")).lower() == "true"):
         network.printMessage("Withdrawal accounting: starting junction adjustments")
-        return write_report(network, setup)
+        method = selection(setup)
+        primary = None
+        if method in ("priority", "both"):
+            primary = write_report(network, setup)
+        if method in ("shared", "both"):
+            shared = write_report(network, setup, True)
+            setup.varGet(observation_key(setup)).clear()
+            return primary or shared
+        return primary
     network.printMessage("Withdrawal accounting: disabled by alternative configuration")
 
 
-# Provisional upstream groups keyed by the suffix of Diversion and Return.
-MIDDLE = ("Lookout Point", "Hills Creek", "Fall Creek")
-COAST = ("Dorena", "Cottage Grove")
-UPPER = MIDDLE + COAST
-MCKENZIE = ("Cougar", "Blue River")
-VALLEY = UPPER + MCKENZIE + ("Fern Ridge",)
-SANTIAM = ("Detroit", "Green Peter")
-PROJECTS = VALLEY + SANTIAM
-GROUPS = {
-    "1 up": PROJECTS, "1 down": PROJECTS, "2": SANTIAM,
-    "3": ("Detroit",), "4": ("Green Peter",), "5": VALLEY,
-    "6": ("Fern Ridge",), "7": UPPER + MCKENZIE, "8": MCKENZIE,
-    "9": UPPER, "10": MIDDLE, "11": MIDDLE, "12": ("Fall Creek",),
-    "13": COAST, "14": ("Dorena",), "15": ("Cottage Grove",)
-}
 # Original attachment junctions from the exported network, in diversion/return order.
 # Keep exact ResSim spelling. The removed elements themselves are never queried.
 LOCATIONS = {
@@ -77,10 +72,33 @@ def account(release, minimum, demand):
 
 
 def fraction(accounts, suppliers):
-    demand = sum(accounts[p]["demand"] for p in suppliers)
-    if not demand:
-        return 1.
-    return sum(accounts[p]["delivered"] for p in suppliers) / float(demand)
+    total = sum(STORAGE[p] for p in suppliers)
+    return sum(STORAGE[p]*accounts[p]["fraction"] for p in suppliers) / total
+
+
+def scale(name, month, magnitude, factor):
+    protected = PERMIT[name][month-1]
+    return magnitude * (factor + (1.-factor)*protected)
+
+
+RULE_FIELDS = ("combined", "augmentation", "limit", "target")
+
+
+def shared_account(actual, observed):
+    limit = observed.get("limit")
+    combined = observed.get("combined")
+    augmentation = observed.get("augmentation")
+    for q in (combined, augmentation, limit):
+        if q is not None and not 0 <= q < 1e30:
+            raise ValueError("Invalid rule flow %r" % q)
+    if limit is not None and (combined is None or augmentation is None):
+        raise ValueError("Active cut without both minimum rule observations")
+    target = max(combined or 0., augmentation or 0.)
+    ratio = min(1., limit/float(target)) if target and limit is not None else 1.
+    delivered = actual["demand"] * ratio
+    return dict(actual, fraction=ratio, delivered=delivered,
+                shortage=actual["demand"]-delivered, target=target,
+                combined=combined, augmentation=augmentation, limit=limit)
 
 
 def aligned_series(network, kind, name, element, parameter, times):
@@ -97,7 +115,7 @@ def aligned_series(network, kind, name, element, parameter, times):
     return times, values
 
 
-def write_report(network, setup):
+def write_report(network, setup, shared=False):
     from externalRules import DiversionFromCSV as sites
     from externalRules import MinFlowPlusWithdrawal as rule
 
@@ -136,6 +154,23 @@ def write_report(network, setup):
     tag = re.sub(r"[^A-Za-z0-9_.-]", "_", report["output_fpart"])
     dest = os.path.join(os.path.dirname(setup.varGet("fileNameSimulation")),
                         "withdrawals_%s_%s.csv" % (tag, report["compute_id"]))
+    fields = FIELDS
+    if shared:
+        dest = os.path.join(os.path.dirname(dest), "shared_" + os.path.basename(dest))
+        fields += RULE_FIELDS
+        key = observation_key(setup)
+        if not setup.varExists(key):
+            raise ValueError("No shared rule observations. Check installation and restart ResSim.")
+        observations = setup.varGet(key)
+        for p in PROJECTS:
+            kinds = set(k for values in observations.get(p, {}).values() for k in values)
+            required = set(("combined", "augmentation"))
+            # The reference network has no Hills Creek cut rule.
+            if p != "Hills Creek":
+                required.add("limit")
+            if required - kinds:
+                raise ValueError("Missing rule observations for %s: %s" % (p, sorted(required-kinds)))
+        skipped = dict((p, 0) for p in PROJECTS)
     count = 0
     negative = 0
     # Match the watershed's parallel-safe Java I/O. Publish only complete reports.
@@ -144,7 +179,7 @@ def write_report(network, setup):
                                      StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
     try:
         writer = csv.writer(stream)
-        writer.writerow(["Timestamp"] + [p + "__" + k for p in PROJECTS for k in FIELDS]
+        writer.writerow(["Timestamp"] + [p + "__" + k for p in PROJECTS for k in fields]
                         + [key + "__fraction" for key in sorted(GROUPS)] + names
                         + [point + "__" + field for point in points for field in POINT_FIELDS])
         for i, stamp in enumerate(times):
@@ -159,9 +194,14 @@ def write_report(network, setup):
                 try:
                     accounts[p] = account(flows[p][i], minimum[p][day] or 0.,
                                           demand[p][day] or 0.)
+                    if shared:
+                        observed = observations[p].get(daily_key(t), {})
+                        if p != "Hills Creek" and "limit" not in observed and accounts[p]["demand"]:
+                            skipped[p] += 1
+                        accounts[p] = shared_account(accounts[p], observed)
                 except ValueError as error:
                     raise ValueError("%s at %s: %s" % (p, row[0], error))
-                row.extend(accounts[p][k] for k in FIELDS)
+                row.extend(accounts[p][k] for k in fields)
             factors = dict((k, fraction(accounts, group)) for k, group in GROUPS.items())
             row.extend(factors[k] for k in sorted(GROUPS))
             totals = dict((point, [0., 0.]) for point in points)
@@ -170,7 +210,7 @@ def write_report(network, setup):
                 magnitude = -scheduled if index else scheduled
                 if not 0 <= magnitude < 1e30:
                     raise ValueError("Invalid schedule for %s at %s" % (name, row[0]))
-                amount = magnitude * factors[key]
+                amount = scale(name, t.month(), magnitude, factors[key])
                 totals[point][index] += amount
                 row.append(-amount if index else amount)
             for point in points:
@@ -191,4 +231,7 @@ def write_report(network, setup):
     network.printMessage("Withdrawal accounting: %d rows in %s" % (count, dest))
     if negative:
         network.printWarningMessage("Withdrawal accounting: %d negative adjusted point flows" % negative)
+    if shared and any(skipped.values()):
+        network.printWarningMessage("Withdrawal accounting: demand days without cut evaluation "
+                                    "(treated as inactive): %s" % skipped)
     return dest

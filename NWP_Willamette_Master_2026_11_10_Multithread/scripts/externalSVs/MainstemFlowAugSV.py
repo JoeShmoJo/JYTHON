@@ -444,12 +444,16 @@ class MainstemFlowAugSV(ExternalSV):
         resvName = currentRule.getReservoirElement()._name
         if not self.computeSV:
             self.augmentationStatus.rule(resvName,0.,'off')
+            from withdrawal_observations import observe_rule
+            observe_rule(network, currentRule, currentRuntimestep, "augmentation", 0)
             opValue.init(OpRule.RULETYPE_MIN, 0)
             return opValue
         resvName = currentRule.getReservoirElement()._name
         if not resvName in self.resvNamesSupporting:
             self.augmentationStatus.rule(resvName,0.,'not-supporting')
             #This reservoir isn't supporting, don't do anything.
+            from withdrawal_observations import observe_rule
+            observe_rule(network, currentRule, currentRuntimestep, "augmentation", 0)
             opValue.init(OpRule.RULETYPE_MIN, 0)
             return opValue
         #If using an external time series, apply it now
@@ -460,6 +464,8 @@ class MainstemFlowAugSV(ExternalSV):
                 raise AssertionError("Expecting to use an external time series for flow-aug, but doesn't exist: %s" %tsName)
             tsCur = ts.getCurrentValue(currentRuntimestep)
             self.augmentationStatus.rule(resvName,tsCur,'external')
+            from withdrawal_observations import observe_rule
+            observe_rule(network, currentRule, currentRuntimestep, "augmentation", tsCur)
             opValue.init(OpRule.RULETYPE_MIN, tsCur)
             return opValue
         
@@ -473,6 +479,8 @@ class MainstemFlowAugSV(ExternalSV):
             ruleValue = max(ruleValue, self.getLocalTSValue("MinReleaseFor_%s-%s" %(locName, resvName), currentRuntimestep))
         if ruleValue == 0: #don't waste any more time, just return 0
             self.augmentationStatus.rule(resvName,0.,'no-requirement')
+            from withdrawal_observations import observe_rule
+            observe_rule(network, currentRule, currentRuntimestep, "augmentation", 0)
             opValue.init(OpRule.RULETYPE_MIN, 0)
             return opValue
         storPrev = network.getTimeSeries("Reservoir",resvName, "Pool", "Stor").getPreviousValue(currentRuntimestep)
@@ -485,6 +493,8 @@ class MainstemFlowAugSV(ExternalSV):
         requestedRuleValue = ruleValue
         ruleValue = max(0, min(ruleValue, relForBuffer))
         self.augmentationStatus.rule(resvName,ruleValue,'storage-limited' if ruleValue<requestedRuleValue else 'basic',requestedRuleValue)
+        from withdrawal_observations import observe_rule
+        observe_rule(network, currentRule, currentRuntimestep, "augmentation", ruleValue)
         opValue.init(OpRule.RULETYPE_MIN, ruleValue)
         return opValue
 
