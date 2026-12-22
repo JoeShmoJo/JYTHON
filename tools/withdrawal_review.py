@@ -1,0 +1,182 @@
+"""Install the verified native helper or review the latest ALL_D daily compute.
+Run from the JYTHON checkout. No branch switch, network edits or DSS writes.
+"""
+import argparse
+import csv
+import datetime as dt
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+SOURCE = 'NWP_Willamette_Master_2026_11_10_Multithread/scripts/withdrawal_accounting.py'
+VERSIONS = {
+    '129': 'e80a6f5aa24bd97cfcbee4ba8c1646b0f0aedc23',
+    '205': '61be4e2ddce5d84c2e1405f1d92b98b77a6fabd4',
+}
+
+
+def normalized(data):
+    return data.replace(b'\r\n', b'\n')
+
+
+def sync(root, install):
+    target = root / 'scripts' / 'withdrawal_accounting.py'
+    versions = {k: subprocess.check_output(['git', 'show', ref + ':' + SOURCE])
+                for k, ref in VERSIONS.items()}
+    before = target.read_bytes() if target.exists() else None
+    current = next((k for k, v in versions.items()
+                    if before is not None and normalized(before) == normalized(v)),
+                   'missing' if before is None else 'local changes')
+    print('Installed before check:', current, '|', target)
+    if install and current != '205':
+        if current == 'local changes':
+            raise SystemExit('Stopped to preserve an unrecognized local script.')
+        if before is not None:
+            backup = target.with_suffix('.py.bak_' + dt.datetime.now().strftime('%Y%m%d_%H%M%S_%f'))
+            shutil.copy2(target, backup)
+            print('Backup:', backup)
+        with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
+            tmp.write(versions['205'])
+        staging = Path(tmp.name)
+        try:
+            if staging.read_bytes() != versions['205']:
+                raise RuntimeError('Staging verification failed')
+            os.replace(staging, target)
+        finally:
+            staging.unlink(missing_ok=True)
+    if target.exists() and normalized(target.read_bytes()) == normalized(versions['205']):
+        print('Verified 205-column helper. Restart ResSim after installation.')
+    elif install:
+        raise RuntimeError('Installed file verification failed')
+    return versions['205'].decode()
+
+
+def latest(sim):
+    reports = list((sim / 'modelReports').glob('ALL_D-----0_*.json'))
+    if not reports:
+        raise SystemExit('No ALL_D compute report in ' + str(sim / 'modelReports'))
+    report = max(reports, key=lambda p: p.stat().st_mtime_ns)
+    c = json.loads(report.read_text(encoding='utf-8-sig'))['compute']
+    if c['output_fpart'] != 'ALL_D-----0' or report.stem != 'ALL_D-----0_' + c['compute_id']:
+        raise ValueError('Compute ID or F-part mismatch')
+    config = c['effective_alternative_configuration']
+    print('Newest report:', report.name)
+    for key in ('withdrawalAccounting', 'withdrawalConfigCSV', 'diversionConfigCSV', 'cutMinFlowsActive'):
+        print(key, config.get(key, 'unspecified'))
+    path = sim / ('withdrawals_' + report.stem + '.csv')
+    if not path.exists():
+        print('No matching CSV. Partial file exists:', Path(str(path)+'.partial').exists())
+        return None, config
+    with path.open(encoding='utf-8-sig', newline='') as f:
+        header = f.readline()
+        width = len(next(csv.reader([header], delimiter="\t" if "\t" in header else ",")))
+    print('Matching output:', width, 'columns', path.name)
+    return path, config
+
+
+def review(root, path, config, source):
+    import ast
+    import html
+    import numpy as np
+    import pandas as pd
+    import plotly.offline as po
+    # Read literal location data without executing the Jython runtime.
+    tree = ast.parse(source)
+    locations = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
+                     and n.targets[0].id == 'LOCATIONS')
+    x = pd.read_csv(path, sep=None, engine='python')
+    width = len(x.columns)
+    projects = [k.split('__')[0] for k in x if k.endswith('__release')]
+    points = sorted(set(point for pair in locations.values() for point in pair)) if width == 205 else []
+    if width not in (129, 205) or len(projects) != 10 or x.empty:
+        raise ValueError('Unexpected daily withdrawal schema')
+    stamp = x.pop('Timestamp').astype(str).str.strip()
+    if stamp.str.fullmatch(r'\d+(?:\.0+)?').all():
+        dates = pd.to_datetime(stamp.astype(float), unit='D', origin='1899-12-30') - pd.Timedelta(days=1)
+    else:
+        dates = pd.to_datetime(stamp.str.replace(r'[ T]24:?00(?::00)?$', '', regex=True))
+        if stamp.str.contains(r'[ T]00:?00(?::00)?$').all():
+            dates -= pd.Timedelta(days=1)
+    if dates.isna().any() or not dates.diff().iloc[1:].eq(pd.Timedelta(days=1)).all():
+        raise ValueError('Expected consecutive daily timestamps')
+    x.index = dates
+    excluded = (x.filter(regex='__release$').iloc[0] == 0).all()
+    if excluded:
+        x = x.iloc[1:].copy()
+    if x.empty or not np.isfinite(x.to_numpy(dtype=float)).all():
+        raise ValueError('No usable intervals or missing numeric values')
+    print('Daily intervals:', len(x), 'First all-zero boundary excluded:', bool(excluded))
+    def table(key):
+        name = root / config[key]
+        t = pd.read_csv(name, comment='#', encoding='utf-8-sig').fillna(0).set_index(['Month','Day'])
+        days = [(d.month, min(d.day, 28) if d.month == 2 else d.day) for d in x.index]
+        result = t.loc[days].copy()
+        result.index = x.index
+        return result
+    sites = table('diversionConfigCSV')
+    demand = table('withdrawalConfigCSV')
+    minimum = table('minFlowConfigCSV')
+    failures = []
+    def check(key, expected):
+        if not np.allclose(x[key], expected, atol=1e-5, rtol=1e-8):
+            failures.append(key)
+    for p in projects:
+        k = p + '__'
+        q, m, d = (x[k+field] for field in ('release','minimum','demand'))
+        check(k+'minimum', minimum[p])
+        check(k+'demand', demand[p])
+        delivery = np.minimum((q-m).clip(lower=0), d)
+        check(k+'delivered', delivery)
+        check(k+'shortage', d-delivery)
+        check(k+'minimum_deficit', (m-q).clip(lower=0))
+        check(k+'above_combined', (q-m-d).clip(lower=0))
+        check(k+'fraction', (delivery/d).fillna(1))
+    for key, pair in locations.items():
+        factor = x[key+'__fraction']
+        if not factor.between(0,1).all():
+            failures.append(key+' fraction')
+        for prefix in ('Diversion ', 'Return '):
+            name = prefix + key
+            check(name, sites[name]*factor)
+            x['scheduled '+name] = sites[name]
+    negatives = 0
+    for point in points:
+        w = sum(x['Diversion '+g] for g, pair in locations.items() if pair[0] == point)
+        r = -sum(x['Return '+g] for g, pair in locations.items() if pair[1] == point)
+        k = point + '__'
+        check(k+'withdrawn', w)
+        check(k+'returned', r)
+        check(k+'adjusted', x[k+'original']-w+r)
+        negatives += int((x[k+'adjusted'] < 0).sum())
+    status = ('Review mismatches: ' + ', '.join(failures[:10]) if failures else
+              'Release arithmetic and scaling agree with current local schedules.')
+    status += (' Negative adjusted values: %d.' % negatives if points else ' Legacy export without junction flows.')
+    if excluded:
+        status += ' Initial all-zero release boundary excluded.'
+    print(status)
+    x['date'] = x.index.strftime('%Y-%m-%d')
+    template = Path(__file__).with_suffix('.html').read_text(encoding='utf-8')
+    page = template.replace('@REPORT@', html.escape(path.stem)).replace('@STATUS@', html.escape(status))
+    page = page.replace('@DATA@', x.to_json(orient='records',double_precision=12))
+    page = page.replace('@PROJECTS@', json.dumps(projects)).replace('@POINTS@', json.dumps(points))
+    page = page.replace('@PAIRS@', json.dumps(locations)).replace('@PLOTLY@', po.get_plotlyjs())
+    out = path.with_suffix('.review.html')
+    out.write_text(page, encoding='utf-8')
+    print('Dashboard:', out)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('watershed', type=Path)
+    parser.add_argument('--install', action='store_true')
+    parser.add_argument('--simulation', default='PostProcessWithdrawalsTest')
+    args = parser.parse_args()
+    root = args.watershed.resolve(strict=True)
+    source = sync(root, args.install)
+    path, config = latest(root / 'rss' / args.simulation)
+    if path:
+        review(root, path, config, source)
