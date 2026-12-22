@@ -126,6 +126,7 @@ def review(root, path, config, source):
             protected = np.take(lookup['PERMIT'][name],x.index.month-1) if allocated else 0.
             check(name, sites[name]*(factor+(1-factor)*protected))
             x['scheduled '+name] = sites[name]
+    print('Assessing', path.name, x.index.min().date(), 'through', x.index.max().date())
     negatives = 0
     for point in points:
         w = sum(x['Diversion '+g] for g, pair in locations.items() if pair[0] == point)
@@ -134,7 +135,14 @@ def review(root, path, config, source):
         check(k+'withdrawn', w)
         check(k+'returned', r)
         check(k+'adjusted', x[k+'original']-w+r)
-        negatives += int((x[k+'adjusted'] < 0).sum())
+        neg = x[k+'adjusted'] < 0
+        negatives += int(neg.sum())
+        if neg.any():
+            original = x[k+'original'] < 0
+            worst = x[k+'adjusted'].idxmin()
+            print(point, 'already negative', int((neg & original).sum()),
+                  'newly negative', int((neg & ~original).sum()),
+                  'minimum cfs', round(x.loc[worst,k+'adjusted'], 2), worst.date())
     status = ('Review mismatches: ' + ', '.join(failures[:10]) if failures else
               'Release arithmetic and scaling agree with current local schedules.')
     status += (' Negative adjusted values: %d.' % negatives if points else ' Legacy export without junction flows.')
@@ -175,10 +183,31 @@ if __name__ == '__main__':
         primary = review(root, path, config, source)
         if config.get('withdrawalShortfallMethod','').lower() == 'both':
             other = path.with_name('shared_'+path.name)
+            if not other.exists():
+                raise SystemExit('Missing shared output for this compute. Check CleanUp log for ' + other.name)
             shared = review(root,other,config,source)
             if not primary.index.equals(shared.index):
                 raise ValueError('Daily comparison dates differ')
             import pandas as pd
+            if shared.filter(regex='__limit$').shape[1] != 10 or primary.filter(regex='__limit$').shape[1]:
+                raise ValueError('Expected priority and shared schemas respectively')
+            physical = primary.filter(regex='__(release|original|minimum|demand)$')
+            if not physical.equals(shared[physical.columns]):
+                raise ValueError('Physical inputs differ between reports')
+            print('Project shortages in AF and counts of days with positive demand')
+            rows = []
+            for column in primary.filter(regex='__demand$'):
+                project = column.split('__')[0]
+                k = project+'__'
+                demand = primary[column] > 0
+                a = primary[k+'shortage']
+                b = shared[k+'shortage']
+                cap = shared[k+'limit']
+                rows.append([project,a.sum()*240/121,b.sum()*240/121,
+                             int((demand & cap.notna()).sum()),int((demand & cap.eq(0)).sum()),
+                             int((b>.01).sum()),int(((a>.01) & (b<=.01)).sum())])
+            print(pd.DataFrame(rows,columns=['Project','Priority_AF','Shared_AF','CapDays',
+                  'ZeroCapDays','SharedCutDays','PriorityOnlyDays']).round(1).to_string(index=False))
             daily = {}
             for method, frame in [('priority',primary),('shared',shared)]:
                 for prefix,sign in [('Diversion ',1),('Return ',-1)]:
@@ -192,5 +221,9 @@ if __name__ == '__main__':
             annual.insert(0,'Days',daily.groupby(wy).size())
             annual.to_csv(path.with_suffix('.comparison_AF.csv'))
             daily.to_csv(path.with_suffix('.comparison_cfs.csv'),index_label='Date')
-            print('Water year comparison in acre-feet (last five)')
-            print(annual.tail().round(1).to_string())
+            print('Water year comparison in acre-feet')
+            print(annual.tail(10).round(1).to_string())
+            delta = daily['shared minus priority net']
+            print('Shared minus priority net AF over all years', round(delta.sum()*240/121,1))
+            print('Days with more / less net withdrawal under shared',
+                  int((delta>.01).sum()), '/', int((delta<-.01).sum()))
