@@ -42,7 +42,6 @@ sys.modules["NWDJyLib.cTimes"].getHecTimeFromRuntimestep = None
 sys.modules["hec.script"] = types.ModuleType("hec.script")
 sys.modules["hec.script"].Constants = type("Constants", (), {"TRUE": True})
 import withdrawal_accounting as wa
-from withdrawal_observations import observe_rule
 from externalRules import MinFlowPlusWithdrawal as rule
 
 
@@ -140,17 +139,22 @@ class Accounting(unittest.TestCase):
         self.addCleanup(shutil.rmtree, folder)
         net = Network(folder)
         net.settings.update(withdrawalAccounting=True, withdrawalShortfallMethod="both")
-        sys.modules["NWDJyLib.cTimes"].getHecTimeFromRuntimestep = lambda t: t
-        class Rule(object):
-            def getReservoirElement(self): return self
-        ruleobj = Rule()
-        for p in wa.PROJECTS:
-            ruleobj._name = p
-            for day in range(2,5):
-                for k, v in (("combined", 1500), ("augmentation", 2000),
-                             ("limit", {2:1500,3:None,4:0}[day] if p=="Detroit" else None)):
-                    observe_rule(net, ruleobj, Time(day), k, v)
+        calls = []
+        def lookup(name, parameter):
+            self.assertEqual(parameter, "FLOW-SPEC")
+            self.assertNotIn(name, calls)
+            calls.append(name)
+            project, suffix = name.split("-", 1)
+            if name == "Hills Creek-Min Flow Cuts":
+                return None
+            values = {"Combined Min Trib": [1500]*4, "MainstemFlowAug": [2000]*4,
+                      "Min Flow Cuts": [None,1500,-3.402823466e38,0] if project=="Detroit" else [None]*4}
+            record = Series(project)
+            record.getTSArray = lambda: values[suffix]
+            return record
+        net.getTSRecordByPathParts = lookup
         path = self.run_cleanup(net)
+        self.assertEqual(len(calls),30)
         with open(os.path.join(folder, "shared_"+os.path.basename(path))) as src:
             a,b,c = list(csv.DictReader(src))
         self.assertEqual(float(a["Detroit__fraction"]), .75)
@@ -164,6 +168,19 @@ class Accounting(unittest.TestCase):
         self.assertAlmostEqual(float(a["Detroit_OUT__adjusted"]),5000-float(a["Diversion 3"]))
         self.assertEqual(len(a),245)
         self.assertTrue(os.path.exists(path))
+
+    def test_record_checks(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        net = Network(folder)
+        net.getTSRecordByPathParts = lambda name, parameter: None
+        times = Series("Detroit").timeArray()
+        self.assertRaises(ValueError, wa.rule_series, net, net, times)
+        net.getTSRecordByPathParts = lambda name, parameter: Series(name)
+        self.assertRaises(ValueError, wa.rule_series, net, net, times[1:])
+        net.settings["cutMinFlowsActive"] = False
+        streams = wa.rule_series(net,net,times)
+        self.assertTrue(all("limit" not in v for v in streams.values()))
 
     def test_shared_boundaries(self):
         a = wa.account(0, 10, 5)

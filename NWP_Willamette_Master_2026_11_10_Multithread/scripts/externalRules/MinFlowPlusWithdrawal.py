@@ -342,8 +342,6 @@ def runRuleScript(currentRule, network, currentRuntimestep):
     totalFlow = getTotalMinFlow(minFlowTable, withdrawalTable, hTime)
     if totalFlow is None:
         #Nothing asked for today, let the rest of the stack operate the project
-        from withdrawal_observations import observe_rule
-        observe_rule(network, currentRule, currentRuntimestep, "combined", 0.0)
         opValue.init(OpRule.RULETYPE_MIN, 0.0)
         return opValue
 
@@ -364,8 +362,6 @@ def runRuleScript(currentRule, network, currentRuntimestep):
             hTime.dateAndTime(), _fmtFlow(minFlowTable[dayOfYear]),
             _fmtFlow(withdrawalTable[dayOfYear]), totalFlow))
 
-    from withdrawal_observations import observe_rule
-    observe_rule(network, currentRule, currentRuntimestep, "combined", totalFlow)
     opValue.init(OpRule.RULETYPE_MIN, totalFlow)
     return opValue
 

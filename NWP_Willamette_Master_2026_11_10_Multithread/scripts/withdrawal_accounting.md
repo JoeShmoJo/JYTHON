@@ -3,7 +3,7 @@
 Keep the working native CleanUp call to `withdrawal_accounting.postprocess(network)`.
 With ResSim closed, use tools/install_withdrawal_methods.py on the watershed root.
 The installer verifies the expected rule return sites, backs up changed files,
-adds read-only observations to local rules and adds the method to ALL_D if absent.
+removes legacy observation calls from local rules and adds the method to ALL_D if absent.
 Existing explicit choices are preserved. Restart ResSim after installation.
 
 Use a daily alternative with diversion elements removed. The 2070 site mix is
@@ -20,7 +20,7 @@ diversionConfigCSV: "scripts/externalRules/DiversionConfig_ALT.csv"
 * **priority** (default) retains tributary minimum first. The project fraction is
   (actual release minus tributary minimum) divided by the withdrawal target,
   bounded to 0–1. Zero demand receives fraction 1. Use Foster outflow for Green Peter.
-* **shared** uses the last observed daily combined minimum and mainstem augmentation
+* **shared** uses the native daily combined minimum and mainstem augmentation
   rule outputs. Divide the cuts maximum by the larger target and cap at 1.
   A zero target or inactive cut gives fraction 1. A zero active limit against a
   positive target gives fraction 0. Actual release remains diagnostic only.
@@ -29,13 +29,18 @@ diversionConfigCSV: "scripts/externalRules/DiversionConfig_ALT.csv"
   changed. No routing or DSS modification occurs. Shared delivery is an accounting
   assumption and can exceed physically available release.
 
-The observers store the final daily evaluations on Alternative_Setup under the
-compute ID. No cut rule exists for Hills Creek in the reference network. A rule
-explicitly returning None is inactive. A missing cut evaluation on a demand day
-also leaves demand intact and generates a warning. Check these warnings before
-using results. Absent expected rule streams or an active cap with incomplete
-targets stop shared reporting. Compare recorded rule fields to ResSim plots
-on selected dates, especially if the rule stack is re-evaluated.
+All reads and accounting happen in CleanUp. The three operating scripts are
+unchanged from before the observation pilot. The previous observation module
+can remain unused on disk. The active run provides daily TSRecords through
+getTSRecordByPathParts with parameter FLOW-SPEC and names formed from the
+project, a hyphen and Combined Min Trib, MainstemFlowAug or Min Flow Cuts.
+The script reads arrays once per rule without reopening DSS. Verify record
+availability in the simulation output settings. A missing required record or
+misaligned axis stops shared reporting. Hills Creek has no cut rule in the
+reference network. Disabled limits are ignored. HEC undefined cut samples
+mean no cap, while a numeric zero is a binding cap for a positive target.
+Check the logged counts and compare selected dates against ResSim rule plots
+before interpreting the policy results.
 
 For each reach, use the storage-weighted mean of its supplier fractions.
 Green Peter includes Foster. Reach 11 excludes Fall Creek. Reach 1 up and down

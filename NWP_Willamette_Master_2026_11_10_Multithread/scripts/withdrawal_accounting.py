@@ -3,10 +3,18 @@ import csv
 import os
 import re
 from withdrawal_allocations import STORAGE, PERMIT, PROJECTS, GROUPS
-from withdrawal_observations import selection, observation_key, daily_key
 from itertools import izip
 from java.nio.file import Files, Paths, StandardOpenOption
 from java.nio.charset import StandardCharsets
+
+
+def selection(setup):
+    key = "withdrawalShortfallMethod"
+    mode = str(setup.varGet(key)).strip().lower() if setup.varExists(key) else "priority"
+    if mode not in ("priority", "shared", "both"):
+        raise ValueError("Unknown withdrawalShortfallMethod: " + mode)
+    return mode
+
 
 def postprocess(network):
     setup = network.getStateVariable("Alternative_Setup")
@@ -19,7 +27,6 @@ def postprocess(network):
             primary = write_report(network, setup)
         if method in ("shared", "both"):
             shared = write_report(network, setup, True)
-            setup.varGet(observation_key(setup)).clear()
             return primary or shared
         return primary
     network.printMessage("Withdrawal accounting: disabled by alternative configuration")
@@ -103,6 +110,10 @@ def shared_account(actual, observed):
 
 def aligned_series(network, kind, name, element, parameter, times):
     record = network.getTimeSeries(kind, name, element, parameter)
+    return checked_series(record, name, parameter, times)
+
+
+def checked_series(record, name, parameter, times):
     if record is None:
         raise ValueError("Missing %s at %s" % (parameter, name))
     axis = record.getTimeSeriesContainer().getTimes().timeArray()
@@ -113,6 +124,45 @@ def aligned_series(network, kind, name, element, parameter, times):
             any(a.compareTimes(b) != 0 for a, b in izip(times, axis))):
         raise ValueError("Misaligned %s at %s" % (parameter, name))
     return times, values
+
+
+def rule_series(run, setup, times):
+    # Native scripted rules use <reservoir>-<rule>/FLOW-SPEC regardless of
+    # OpValue type. Resolve records from this run only, once at CleanUp.
+    active = setup.varGet("cutMinFlowsActive") if setup.varExists("cutMinFlowsActive") else True
+    streams = {}
+    missing = []
+    for p in PROJECTS:
+        enabled = active.get(p, True) if isinstance(active, dict) else active
+        streams[p] = {}
+        for field, suffix in (("combined", "Combined Min Trib"),
+                              ("augmentation", "MainstemFlowAug"),
+                              ("limit", "Min Flow Cuts")):
+            if field == "limit" and str(enabled).lower() == "false":
+                continue
+            name = p + "-" + suffix
+            record = run.getTSRecordByPathParts(name, "FLOW-SPEC")
+            if record is None:
+                if p == "Hills Creek" and field == "limit":
+                    continue  # No cut rule in the reference network.
+                missing.append(name)
+                continue
+            _, values = checked_series(record, name, "FLOW-SPEC", times)
+            streams[p][field] = values
+    if missing:
+        raise ValueError("Missing current-run FLOW-SPEC records: " + ", ".join(missing))
+    return streams
+
+
+def rule_values(series, i):
+    # An inactive rule may have an undefined HEC value. Zero is a real cap.
+    values = {}
+    for field, data in series.items():
+        q = data[i]
+        if q is None or q <= -1e30 or q in (-901, -902):
+            continue
+        values[field] = q
+    return values
 
 
 def write_report(network, setup, shared=False):
@@ -158,19 +208,8 @@ def write_report(network, setup, shared=False):
     if shared:
         dest = os.path.join(os.path.dirname(dest), "shared_" + os.path.basename(dest))
         fields += RULE_FIELDS
-        key = observation_key(setup)
-        if not setup.varExists(key):
-            raise ValueError("No shared rule observations. Check installation and restart ResSim.")
-        observations = setup.varGet(key)
-        for p in PROJECTS:
-            kinds = set(k for values in observations.get(p, {}).values() for k in values)
-            required = set(("combined", "augmentation"))
-            # The reference network has no Hills Creek cut rule.
-            if p != "Hills Creek":
-                required.add("limit")
-            if required - kinds:
-                raise ValueError("Missing rule observations for %s: %s" % (p, sorted(required-kinds)))
-        skipped = dict((p, 0) for p in PROJECTS)
+        streams = rule_series(network.getRssRun(), setup, times)
+        counts = dict((p, 0) for p in PROJECTS)
     count = 0
     negative = 0
     # Match the watershed's parallel-safe Java I/O. Publish only complete reports.
@@ -195,9 +234,9 @@ def write_report(network, setup, shared=False):
                     accounts[p] = account(flows[p][i], minimum[p][day] or 0.,
                                           demand[p][day] or 0.)
                     if shared:
-                        observed = observations[p].get(daily_key(t), {})
-                        if p != "Hills Creek" and "limit" not in observed and accounts[p]["demand"]:
-                            skipped[p] += 1
+                        observed = rule_values(streams[p], i)
+                        if "limit" in observed:
+                            counts[p] += 1
                         accounts[p] = shared_account(accounts[p], observed)
                 except ValueError as error:
                     raise ValueError("%s at %s: %s" % (p, row[0], error))
@@ -231,7 +270,6 @@ def write_report(network, setup, shared=False):
     network.printMessage("Withdrawal accounting: %d rows in %s" % (count, dest))
     if negative:
         network.printWarningMessage("Withdrawal accounting: %d negative adjusted point flows" % negative)
-    if shared and any(skipped.values()):
-        network.printWarningMessage("Withdrawal accounting: demand days without cut evaluation "
-                                    "(treated as inactive): %s" % skipped)
+    if shared:
+        network.printMessage("Withdrawal accounting: days with recorded cut limits %s" % counts)
     return dest

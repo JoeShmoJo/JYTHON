@@ -1,4 +1,4 @@
-"""Apply only the rule observation lines to local scripts. Run from a staged archive."""
+"""Remove the legacy per-step hooks and install CleanUp accounting. Run from a staged archive."""
 from pathlib import Path
 import re
 import sys
@@ -13,7 +13,7 @@ RULES = {
 }
 
 
-def observe(data, kind, expected):
+def remove_hooks(data, kind, expected):
     text = data.decode('latin1')
     lines = text.splitlines(True)
     seen = []
@@ -26,10 +26,10 @@ def observe(data, kind, expected):
             newline = '\r\n' if line.endswith('\r\n') else '\n'
             hook = [indent + 'from withdrawal_observations import observe_rule' + newline,
                     indent + 'observe_rule(network, currentRule, currentRuntimestep, "%s", %s)' % (kind, value) + newline]
-            if out[-2:] != hook:
-                out.extend(hook)
+            if out[-2:] == hook:
+                del out[-2:]
         out.append(line)
-    if seen != expected or sum('observe_rule(network,' in s for s in out) != len(expected):
+    if seen != expected or any('observe_rule' in s for s in out):
         raise ValueError('Unexpected local rule structure for ' + kind)
     return ''.join(out).encode('latin1')
 
@@ -37,8 +37,8 @@ def observe(data, kind, expected):
 def install(root):
     edits = {}
     for name, args in RULES.items():
-        edits[name] = observe((root/name).read_bytes(), *args)
-    for name in ('withdrawal_accounting.py', 'withdrawal_allocations.py', 'withdrawal_observations.py'):
+        edits[name] = remove_hooks((root/name).read_bytes(), *args)
+    for name in ('withdrawal_accounting.py', 'withdrawal_allocations.py'):
         edits[name] = (SOURCE/name).read_bytes()
     config = 'alt_config/ALL_D.txt'
     data = (root/config).read_bytes()
