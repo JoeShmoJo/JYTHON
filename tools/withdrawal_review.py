@@ -107,6 +107,11 @@ def review(root, path, config, source):
     excluded = (x.filter(regex='__release$').iloc[0] == 0).all()
     if excluded:
         x = x.iloc[1:].copy()
+    # Index labels are the day ending at 24:00. Keep the full January 1 day.
+    warmup = (x.index >= '1935-10-01') & (x.index < '1936-01-01')
+    omitted = int(warmup.sum())
+    if omitted:
+        x = x.loc[~warmup].copy()
     if x.empty or not np.isfinite(x.to_numpy(dtype=float)).all():
         raise ValueError('No usable intervals or missing numeric values')
     print('Daily intervals:', len(x), 'First all-zero boundary excluded:', bool(excluded))
@@ -157,6 +162,9 @@ def review(root, path, config, source):
     status += (' Negative adjusted values: %d.' % negatives if points else ' Legacy export without junction flows.')
     if excluded:
         status += ' Initial all-zero release boundary excluded.'
+    if omitted:
+        status += (' Excluded %d warm-up days in Oct-Dec 1935. '
+                   'WY 1936 covers only the retained dates.' % omitted)
     print(status)
     x['date'] = x.index.strftime('%Y-%m-%d')
     template = Path(__file__).with_suffix('.html').read_text(encoding='utf-8')
