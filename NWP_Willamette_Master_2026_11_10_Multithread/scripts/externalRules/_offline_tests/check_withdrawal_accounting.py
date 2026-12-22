@@ -61,6 +61,8 @@ class Network(object):
     def varExists(self, key): return key in self.settings
 
     def __init__(self, folder):
+        self.computeSV = True
+        self.resvNamesSupporting = ["Detroit"]
         self.settings = {"fileNameSimulation": os.path.join(folder, "simulation.dss"),
                          "_computeReport": {"compute_id": "abc", "output_fpart": "C:01|A"},
                          "thisSV": self}
@@ -154,9 +156,13 @@ class Accounting(unittest.TestCase):
             return record
         net.getTSRecordByPathParts = lookup
         path = self.run_cleanup(net)
-        self.assertEqual(len(calls),30)
+        self.assertEqual(len(calls),21)
+        self.assertNotIn("Hills Creek-MainstemFlowAug", calls)
         with open(os.path.join(folder, "shared_"+os.path.basename(path))) as src:
             a,b,c = list(csv.DictReader(src))
+
+        self.assertEqual(float(a["Hills Creek__augmentation"]), 0.)
+        self.assertEqual(float(a["Hills Creek__target"]), 1500.)
         self.assertEqual(float(a["Detroit__fraction"]), .75)
         self.assertAlmostEqual(float(a["Diversion 3"]), 146*(.75+.25*.360662232949))
         self.assertEqual(float(b["Diversion 3"]), 146.)
@@ -168,6 +174,19 @@ class Accounting(unittest.TestCase):
         self.assertAlmostEqual(float(a["Detroit_OUT__adjusted"]),5000-float(a["Diversion 3"]))
         self.assertEqual(len(a),245)
         self.assertTrue(os.path.exists(path))
+
+    def test_mainstem_participation(self):
+        net = Network(".")
+        times = Series("Hills Creek").timeArray()
+        def lookup(name, param):
+            return None if name.endswith("-MainstemFlowAug") else Series(name)
+        net.getTSRecordByPathParts = lookup
+        self.assertRaises(ValueError, wa.rule_series, net, net, times)
+        net.computeSV = False
+        streams = wa.rule_series(net,net,times)
+        self.assertTrue(all("augmentation" not in v for v in streams.values()))
+        values = wa.rule_values({"combined":[100.], "limit":[60.]},0)
+        self.assertEqual(wa.shared_account(wa.account(0,10,5),values)["fraction"],.6)
 
     def test_record_checks(self):
         folder = tempfile.mkdtemp()

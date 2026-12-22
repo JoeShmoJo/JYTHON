@@ -35,7 +35,10 @@ can remain unused on disk. The active run provides daily TSRecords through
 getTSRecordByPathParts with parameter FLOW-SPEC and names formed from the
 project, a hyphen and Combined Min Trib, MainstemFlowAug or Min Flow Cuts.
 The script reads arrays once per rule without reopening DSS. Verify record
-availability in the simulation output settings. A missing required record or
+availability in the simulation output settings. CleanUp uses the active
+MainstemFlowAugSV supplier list. For nonparticipants or disabled augmentation,
+the augmentation target is zero and the combined minimum sets the target.
+A participating project still requires its augmentation record. A missing required record or
 misaligned axis stops shared reporting. Hills Creek has no cut rule in the
 reference network. Disabled limits are ignored. HEC undefined cut samples
 mean no cap, while a numeric zero is a binding cap for a positive target.

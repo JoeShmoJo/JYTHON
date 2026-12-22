@@ -126,9 +126,14 @@ def checked_series(record, name, parameter, times):
     return times, values
 
 
-def rule_series(run, setup, times):
+def rule_series(network, setup, times):
     # Native scripted rules use <reservoir>-<rule>/FLOW-SPEC regardless of
     # OpValue type. Resolve records from this run only, once at CleanUp.
+    run = network.getRssRun()
+    # Mirror MainstemFlowAugSV.runRuleScript, including alternative overrides.
+    aug = network.getStateVariable("MainstemFlowAugSV").varGet("thisSV")
+    suppliers = set(aug.resvNamesSupporting) if aug.computeSV else set()
+    network.printMessage("Withdrawal accounting: mainstem suppliers %s" % sorted(suppliers))
     active = setup.varGet("cutMinFlowsActive") if setup.varExists("cutMinFlowsActive") else True
     streams = {}
     missing = []
@@ -138,6 +143,8 @@ def rule_series(run, setup, times):
         for field, suffix in (("combined", "Combined Min Trib"),
                               ("augmentation", "MainstemFlowAug"),
                               ("limit", "Min Flow Cuts")):
+            if field == "augmentation" and p not in suppliers:
+                continue
             if field == "limit" and str(enabled).lower() == "false":
                 continue
             name = p + "-" + suffix
@@ -156,7 +163,8 @@ def rule_series(run, setup, times):
 
 def rule_values(series, i):
     # An inactive rule may have an undefined HEC value. Zero is a real cap.
-    values = {}
+    # Only a deliberately omitted series means zero. Preserve gaps in required data.
+    values = {} if "augmentation" in series else {"augmentation": 0.}
     for field, data in series.items():
         q = data[i]
         if q is None or q <= -1e30 or q in (-901, -902):
@@ -208,7 +216,7 @@ def write_report(network, setup, shared=False):
     if shared:
         dest = os.path.join(os.path.dirname(dest), "shared_" + os.path.basename(dest))
         fields += RULE_FIELDS
-        streams = rule_series(network.getRssRun(), setup, times)
+        streams = rule_series(network, setup, times)
         counts = dict((p, 0) for p in PROJECTS)
     count = 0
     negative = 0
