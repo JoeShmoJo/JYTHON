@@ -21,7 +21,7 @@ auto-discovers matching module names even without a CSV entry.
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath 'C:\Projects\A_Recent_Projects\JYTHON'
 $src = 'NWP_Willamette_Master_2026_11_10_Multithread'
-$live = Join-Path $PWD 'NWP_Willamette_Master_2026_11_17_ReloadFix'
+$live = Join-Path $PWD 'NWP_Willamette_Master_2026_12_22_WATruns'
 $module = 'scripts/withdrawal_accounting.py'
 $network = "$src/rss/networks/Default/scripts"
 $tabs = foreach ($phase in 'init','main','cleanup') { "$network/WithdrawalAccountingSV_$phase.py" }
@@ -62,6 +62,8 @@ Add this line to the pilot alternative override (e.g. scripts/alt_config/ALL_D.t
 
 ```hjson
 withdrawalAccounting: true
+withdrawalConfigCSV: "scripts/externalRules/WithdrawalConfig.csv"
+diversionConfigCSV: "scripts/externalRules/DiversionConfig_ALT.csv"
 ```
 
 Run a short summer compute. Verify one Withdrawal accounting message and one
@@ -75,6 +77,24 @@ Look beside the simulation DSS for withdrawals_<sanitized F-part>_<compute ID>.c
 Match the ID to the current modelReports JSON and check the row count and
 timestamps against the computed Flow-OUT series. A .partial file indicates an
 incomplete write. Invalid releases or mismatched axes fail cleanup when enabled.
+
+## Local control point QA
+
+Use these overrides only in a network with physical diversions removed.
+Avoid duplicate keys. Flow cuts are optional for accounting. Confirm the
+effective schedules in the matched report. The None schedules are unsuitable
+for testing summer deliveries.
+
+Each of 19 original junctions has __original, __withdrawn, __returned and
+__adjusted in cfs. The positive returned magnitude is the opposite sign of
+the individual Return columns. Adjusted = original - withdrawn + returned.
+These are independent same-step corrections, with no propagation or routing.
+For example, Detroit_OUT loses Diversion 3, and No Santiam_at Mehama gains
+Return 3. Salem includes its own local adjustments only. Do not interpret
+these as cumulative downstream impacts or actual augmentation deliveries.
+Negative results remain visible and trigger a count in the log.
+For each row, sum original minus adjusted across the 19 points and compare
+with the signed sum of all Diversion and Return columns, allowing rounding.
 
 ## Interpretation
 

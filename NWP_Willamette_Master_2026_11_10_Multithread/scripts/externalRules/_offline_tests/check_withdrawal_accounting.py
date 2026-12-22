@@ -85,11 +85,19 @@ class Accounting(unittest.TestCase):
         self.assertEqual(wa.account(8, 10, 0)["fraction"], 1.)
         self.assertRaises(ValueError, wa.account, -1e38, 10, 5)
 
+    def test_negative_and_missing(self):
+        self.assertEqual(wa.point_flows(30., 50., 5.)[-1], -15.)
+        self.assertRaises(ValueError, wa.point_flows, -1e38, 0., 0.)
+
     def test_upstream_groups(self):
         path = "scripts/rts-setup-package/optional-diversion-postprocess/network.json"
         with open(os.path.join(ROOT, path)) as src:
             elements = json.load(src)["network"]["elements"]
+        self.assertEqual(set(wa.LOCATIONS), set(wa.GROUPS))
         for key, group in wa.GROUPS.items():
+            pair = tuple(elements["diversion:" + kind + key]["junction"]
+                         for kind in ("Diversion ", "Return "))
+            self.assertEqual(wa.LOCATIONS[key], pair)
             node = "junction:" + elements["diversion:Diversion " + key]["junction"]
             upstream = [p for p in wa.PROJECTS if node in
                         elements["reservoir:" + p]["downstreamElements"]]
@@ -134,6 +142,19 @@ class Accounting(unittest.TestCase):
         self.assertEqual(float(a["Detroit__fraction"]), .5)
         self.assertEqual(float(a["Diversion 3"]), 73.)
         self.assertEqual(float(a["Return 3"]), -27.5)
+        self.assertEqual(float(a["Detroit_OUT__adjusted"]), 4927.)
+        self.assertEqual(float(a["No Santiam_at Mehama__adjusted"]), 5027.5)
+        self.assertEqual(float(b["Detroit_OUT__adjusted"]), 5000.)
+        self.assertEqual(float(c["Detroit_OUT__adjusted"]), 4854.)
+        for row in (a, b, c):
+            self.assertAlmostEqual(float(row["MF Willamette_at Jasper__adjusted"]),
+                5000. - sum(float(row[n]) for n in ("Diversion 10", "Diversion 11",
+                                                     "Return 11", "Return 12")))
+            points = [k[:-10] for k in row if k.endswith("__adjusted")]
+            self.assertEqual(len(points), 19)
+            self.assertAlmostEqual(
+                sum(float(row[p+"__original"]) - float(row[p+"__adjusted"]) for p in points),
+                sum(float(row[n]) for n in row if n.startswith(("Diversion ", "Return "))), 5)
         self.assertEqual(float(a["Green Peter__fraction"]), 1.)
         self.assertAlmostEqual(float(a["2__fraction"]), (168.+308)/644)
         self.assertEqual(float(b["Detroit__minimum_deficit"]), 300.)
