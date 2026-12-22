@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Willamette | Supply by reach</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f5;color:#153949;font:15px/1.55 system-ui}
+main{max-width:1280px;margin:auto;padding:3vw}h1{font-size:clamp(28px,4vw,48px);line-height:1.1;margin:10px 0}
+small{letter-spacing:.13em;color:#166e67;font-weight:700}h2{font-size:20px;margin:0 0 10px}
+section,aside{padding:20px;background:white;border:1px solid #dce5e7;border-radius:14px;margin:14px 0}
+aside{background:#fff6df;border-color:#ecd7a2}select,button{font:inherit;color:#114b65;padding:6px;border:1px solid #b5cdd4;border-radius:6px;background:#fff;cursor:pointer}
+button:hover,button:focus{background:#e0f3f0}label{display:inline-block;margin:5px 16px 5px 0}
+.scroll{overflow:auto}table{border-collapse:collapse;min-width:100%;font-variant-numeric:tabular-nums}
+td,th{text-align:right;padding:5px;white-space:nowrap;border-bottom:1px solid #e2eaef}
+th:first-child,td:first-child{text-align:left}td button{width:100%;text-align:left;border:0;background:transparent}
+tr.selected{outline:2px solid #d38b20;outline-offset:-2px}#grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+#grid section{min-width:0;margin:0}code{display:block;overflow-wrap:anywhere;padding:12px;background:#13394a;color:white;border-radius:8px}
+#links button{margin:4px 3px 0 0}#trace{scroll-margin:15px}p{max-width:950px}b{color:#07675e}#cards{display:flex;flex-wrap:wrap;gap:32px}
+#cards b{font-size:24px;display:block}@media(max-width:850px){#grid{display:block}#grid section{margin:12px 0}}
+</style>
+<main><small>WILLAMETTE BASIN &nbsp; / &nbsp; WORKBOOK AUDIT</small>
+<h1>Which reservoirs supply each reach?</h1>
+<p>All 15,330 active daily values match the rounded 2070 schedules. Change the scenario to compare Base. Select a reach or a reservoir, then click a cell reference to follow its inputs.</p>
+<label>Scenario <select id="scenario"><option>2070</option><option>Base</option></select></label>
+<label>Month <select id="month"></select></label>
+<label>Reservoir <select id="project"></select></label>
+<section id="cards"></section>
+<section><h2>Allocation by reach · percent of storage demand</h2>
+<div class="scroll"><table id="matrix"></table></div>
+<p>Shares are constant across months. A dash means no allocation. Green Peter and Foster are separate in Excel and combined in ResSim. Dexter and Big Cliff pass flow through.</p></section>
+<div id="grid"><section id="reach"></section><section id="supply"></section></div>
+<aside id="warning"></aside>
+<section id="trace"><h2>Follow the Excel formulas</h2>
+<button id="back">← Previous cell</button> <select aria-label="Cell address" id="cell"></select>
+<p id="value"></p><code id="formula"></code><p id="hint"></p><div id="links"></div>
+</section>
+<p>Values are cached Excel results before CSV rounding. Storage demand covers projected agricultural and municipal/industrial uses. The diversion schedule includes live-flow permits. Returns are signed negative. No shortage priorities are inferred here.</p>
+</main>
+<script>
+const [projects,sites,variants,nodes]=/*WORKBOOK*/;
+const el=id=>document.getElementById(id), fmt=x=>Number(x).toLocaleString('en-US',{maximumFractionDigits:3});
+const months='January February March April May June July August September October November December'.split(' ');
+const codes='HCR LOP CGR GPR FOS DET FAL COT DOR BLU FRN'.split(' ');
+const column=i=>String.fromCharCode(65+i);
+const ref=key=>'<button data-ref="'+key+'">'+key+'</button>';
+let selected=2,trail=[];
+months.forEach((name,i)=>el('month').add(new Option(name,i+1)));
+projects.forEach((name,i)=>el('project').add(new Option(name,i)));
+el('month').value=7; el('project').value=5;
+Object.keys(nodes).sort().forEach(k=>el('cell').add(new Option(k,k)));
+function show(key,remember=true){
+ if(remember)trail.push(el('cell').value);
+ el('cell').value=key;
+ const [val,formula,refs]=nodes[key];
+ el('value').textContent=key+'  •  '+(val===null?'blank':val);
+ el('formula').textContent=formula|| (val===null?'Blank cell':'Stored value');
+ el('hint').textContent=refs.length?'Direct inputs • select to continue':'Trace ends at this cell.';
+ el('links').innerHTML=refs.map(ref).join(' ');
+ el('back').disabled=!trail.length;
+}
+function draw(){
+ const v=variants[el('scenario').value],m=+el('month').value,p=+el('project').value;
+ const f=v.flow+'!',s=v.paste+'!',r=v.reaches[selected],active=m>=4&&m<=10;
+ const q=a=>a.demand[m]||0;
+ const total=v.reaches.reduce((sum,a)=>sum+q(a)*a.weights[p],0);
+ el('cards').innerHTML=[[fmt(v.annual),'Annual project demand · AF'],[fmt(q(r)), 'Reach '+(selected+1)+' demand · cfs'],[fmt(total),projects[p]+' total · cfs']].map(([n,t])=>'<div><b>'+n+'</b>'+t+'</div>').join('');
+ el('matrix').innerHTML='<tr><th>Supply area</th>'+codes.map(c=>'<th>'+c+'</th>').join('')+'</tr>'+v.reaches.map((a,j)=>
+ '<tr class="'+(j===selected?'selected':'')+'"><td><button data-row="'+j+'">'+a.name.replace(' Diversion','')+'</button></td>'+
+ a.weights.map((w,i)=>'<td style="background:rgba(32,160,146,'+Math.sqrt(w)*.55+')">'+(w?fmt(100*w):'–')+'</td>').join('')+'</tr>').join('');
+ const cell=(a,i)=>f+column(3+i)+(active?a.row+m-2:a.row);
+ const table=rows=>'<div class="scroll"><table>'+rows.map(c=>'<tr>'+c.map(t=>'<td>'+t+'</td>').join('')+'</tr>').join('')+'</table></div>';
+ const pair=selected===0?[0,1]:[selected+1];
+ el('reach').innerHTML='<h2>'+r.name+'</h2>'+table([['Supplier','Share %','cfs','Share cell']].concat(projects.flatMap((name,i)=>r.weights[i]?[[name,fmt(100*r.weights[i]),fmt(q(r)*r.weights[i]),ref(f+column(3+i)+r.row)]]:[])))+
+ '<h3>Site schedules · cfs</h3>'+table(pair.flatMap(j=>['Diversion ','Return '].map((prefix,i)=>[prefix+sites[j],fmt(v.pairs[m][prefix+sites[j]]),ref(s+column(1+m)+(8+j+22*i))])));
+ el('supply').innerHTML='<h2>'+projects[p]+' · sources of the target</h2>'+table([['Reach','cfs',active?'Flow cell':'Share cell']].concat(v.reaches.flatMap(a=>a.weights[p]?[[a.name.replace(' Diversion',''),fmt(q(a)*a.weights[p]),ref(cell(a,p))]]:[])))+
+ '<p>'+(active?'Project total '+ref(f+column(3+p)+(182+m)):'No release target outside April–October.')+'</p>';
+ el('warning').textContent=selected===0?'Reach 1 uses aggregate 1abc demand. Only 1b (down) and 1c (up) have schedules. Their sum does not establish the share attributable to 1a.':selected===10?'Reach 11 uses only Hills Creek and Lookout Point. The pilot also counted Fall Creek.':'The selected reservoir total includes all reaches it serves. Site flows and release targets use different demand inputs.';
+ trail=[];show(active?f+'C'+(r.row+m-2):s+column(1+m)+(30+pair[0]),false);
+}
+document.addEventListener('click',e=>{
+ const d=e.target.dataset;
+ if(d.row!==undefined){selected=+d.row;draw()}
+ if(d.ref){show(d.ref);el('trace').scrollIntoView()}
+});
+el('back').onclick=()=>show(trail.pop(),false);
+el('cell').onchange=e=>show(e.target.value,false);
+for(const id of ['scenario','month','project'])el(id).onchange=draw;
+draw();
+</script></html>
