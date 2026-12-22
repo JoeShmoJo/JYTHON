@@ -1,0 +1,146 @@
+"""Run standalone under Jython 2.7. Uses actual CSV readers with synthetic ResSim objects."""
+import csv
+import datetime
+import json
+import os
+import shutil
+import sys
+import tempfile
+import types
+import unittest
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+
+
+class Time(object):
+    def __init__(self, day=1):
+        self.date = datetime.date(2024, 7, day)
+
+    def setYearMonthDay(self, y, m, d, minutes):
+        self.date = datetime.date(y, m, d)
+
+    def compareTimes(self, other):
+        return (self.date - other.date).days
+
+    def month(self): return self.date.month
+    def day(self): return self.date.day
+    def dayOfYear(self): return self.date.timetuple().tm_yday
+    def clone(self): return Time(self.day())
+    def showTimeAsBeginningOfDay(self, value): pass
+    def dateAndTime(self, fmt): return str(self.date)
+
+
+for name in ("hec", "hec.rss", "hec.rss.model", "hec.heclib", "hec.heclib.util",
+             "NWDJyLib.cTimes"):
+    sys.modules[name] = types.ModuleType(name)
+sys.modules["hec.rss.model"].OpRule = object
+sys.modules["hec.rss.model"].OpValue = object
+sys.modules["hec.heclib.util"].HecTime = Time
+sys.modules["NWDJyLib.cTimes"].getHecTimeFromRuntimestep = None
+sys.modules["hec.script"] = types.ModuleType("hec.script")
+sys.modules["hec.script"].Constants = type("Constants", (), {"TRUE": True})
+import withdrawal_accounting as wa
+from externalRules import MinFlowPlusWithdrawal as rule
+
+
+class Series(object):
+    def __init__(self, pool): self.pool = pool
+    def getTimeSeriesContainer(self): return self
+    def getTimes(self): return self
+    def timeArray(self): return [Time(i) for i in range(1, 5)]
+    def getTSArray(self):
+        if self.pool == "Detroit": return [-1e38, 1368, 900, 1600]
+        if self.pool == "Foster": return [0, 1108, 1108, 1108]
+        return [5000] * 4
+
+
+class Network(object):
+    def varExists(self, key): return key in self.settings
+
+    def __init__(self, folder):
+        self.settings = {"fileNameSimulation": os.path.join(folder, "simulation.dss"),
+                         "_computeReport": {"compute_id": "abc", "output_fpart": "C:01|A"},
+                         "thisSV": self}
+        self.table = rule.loadDailyConfig(
+            self.makeAbsolutePathFromWatershed("scripts/externalRules/MinFlowConfig.csv"), "min")
+
+    def getStateVariable(self, name):
+        return self
+    def get365List(self, p): return self.table[p]
+    def varGet(self, key): return self.settings.get(key)
+    def getRssRun(self): return self
+    def getRunTimeWindow(self): return self
+    def getStartTime(self): return Time(2)
+    def getEndTime(self): return Time(4)
+    def getTimeSeries(self, kind, p, element, param): return Series(p)
+    def makeAbsolutePathFromWatershed(self, path): return os.path.join(ROOT, path)
+    def printMessage(self, text): pass
+
+
+class Accounting(unittest.TestCase):
+    def test_boundaries(self):
+        self.assertEqual(wa.account(15, 10, 5)["fraction"], 1.)
+        self.assertEqual(wa.account(10, 10, 5)["fraction"], 0.)
+        self.assertEqual(wa.account(8, 10, 0)["fraction"], 1.)
+        self.assertRaises(ValueError, wa.account, -1e38, 10, 5)
+
+    def test_upstream_groups(self):
+        path = "scripts/rts-setup-package/optional-diversion-postprocess/network.json"
+        with open(os.path.join(ROOT, path)) as src:
+            elements = json.load(src)["network"]["elements"]
+        for key, group in wa.GROUPS.items():
+            node = "junction:" + elements["diversion:Diversion " + key]["junction"]
+            upstream = [p for p in wa.PROJECTS if node in
+                        elements["reservoir:" + p]["downstreamElements"]]
+            self.assertEqual(set(group), set(upstream))
+
+    def run_cleanup(self, net):
+        prefix = os.path.join(ROOT, "rss/networks/Default/scripts/WithdrawalAccountingSV_")
+        scope = {"network": net, "currentVariable": object()}
+        execfile(prefix + "init.py", scope)
+        self.assertTrue(scope["initStateVariable"](scope["currentVariable"], net))
+        folder = os.path.dirname(net.varGet("fileNameSimulation"))
+        for unused in range(3):
+            execfile(prefix + "main.py", scope)
+        self.assertEqual(os.listdir(folder), [])
+        execfile(prefix + "cleanup.py", scope)
+        files = os.listdir(folder)
+        if files:
+            self.assertEqual(files, ["withdrawals_C_01_A_abc.csv"])
+            return os.path.join(folder, files[0])
+
+    def test_no_controller_registration(self):
+        root = os.path.join(ROOT, "scripts/externalSVs")
+        self.assertFalse(os.path.exists(os.path.join(root, "WithdrawalAccountingSV.py")))
+        with open(os.path.join(root, "_externalSV_Compute_Options.csv")) as src:
+            self.assertNotIn("WithdrawalAccountingSV", src.read())
+
+    def test_disabled(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        net = Network(folder)
+        self.assertIsNone(self.run_cleanup(net))
+        self.assertEqual(os.listdir(folder), [])
+
+    def test_report(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        net = Network(folder)
+        net.settings["withdrawalAccounting"] = True
+        path = self.run_cleanup(net)
+        with open(path) as src:
+            a, b, c = list(csv.DictReader(src))
+        self.assertEqual(float(a["Detroit__fraction"]), .5)
+        self.assertEqual(float(a["Diversion 3"]), 73.)
+        self.assertEqual(float(a["Return 3"]), -27.5)
+        self.assertEqual(float(a["Green Peter__fraction"]), 1.)
+        self.assertAlmostEqual(float(a["2__fraction"]), (168.+308)/644)
+        self.assertEqual(float(b["Detroit__minimum_deficit"]), 300.)
+        self.assertEqual(float(b["Diversion 3"]), 0.)
+        self.assertEqual(float(c["Detroit__above_combined"]), 64.)
+        self.assertEqual(float(c["Return 3"]), -55.)
+
+
+if __name__ == "__main__":
+    unittest.main()

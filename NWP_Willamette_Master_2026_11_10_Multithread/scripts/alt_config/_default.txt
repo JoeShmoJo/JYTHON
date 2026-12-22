@@ -76,6 +76,9 @@ withdrawalConfigCSV: "scripts/externalRules/WithdrawalConfig.csv"
 
 diversionConfigCSV: "scripts/externalRules/DiversionConfig_ALT.csv"
 
+# WithdrawalAccountingSV writes a separate CSV at cleanup. Enable per alternative.
+withdrawalAccounting: false
+
 ###########################################
 #Salem/Albany mainstem flow augmentation
 
