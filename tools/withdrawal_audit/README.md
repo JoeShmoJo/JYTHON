@@ -85,3 +85,51 @@ their first column populated are checked. No automatic DSS extraction occurs.
 
 The optional reconstruction tolerance is 0.1 cfs. Schedule and floor checks
 use 0.05 cfs for native rule values and 1e-5 for accounting arithmetic.
+
+## Step-by-step decision audit for the saved 2000–2010 test
+
+Run `python cases.py WATERSHED` for the pinned ALL_D compute ending in d6329e.
+The default simulation is PostProcessWithdrawalsTest. Use --dss PATH to name
+a separate, closed copy of the original test DSS. Never select a live POR file.
+The tool copies the DSS to a temporary directory and opens the copy read-only
+with pydsstools 3.1.0. It skips the default file when a newer report exists
+in that folder. A copy cannot restore records overwritten by a later run.
+The CSV analysis remains available without DSS. Each invocation creates a
+new cases subfolder beside the paired audit tables.
+
+1. Verify the run and evidence. Check both CSVs, the report ID, 3,652 retained
+   days, and mismatches.csv. catalog.csv lists every DSS pathname. coverage.csv
+   shows attempted daily records, usable days and read errors. Check the selected
+   F-part, project names and units. Evidence is associated by F-part, dates,
+   outflow and rule-series agreement within 0.05 cfs plus floating precision.
+   This is a consistency check, not proof of identity. Never infer that an
+   absent record means a zero release. Green Peter also needs its own outflow
+   and matching Foster outflow for physical examples.
+2. Filter scenarios.csv by project, case and driver. BiOp is the greater of
+   the recorded combined minimum and the augmentation rule result after internal
+   limits. The raw Salem/Albany requests before buffer limits may be larger.
+   Check unmet_augmentation_cfs separately. A populated cap can be nonbinding.
+   At-cap classification allows 0.1 cfs. Compare cap_reduction_pct to
+   actual_shortfall_pct. The former alone controls shared accounting.
+3. Open walkthrough.txt and site_examples.csv. For each case and controlling
+   request the tool samples the largest percentage cuts, then largest physical
+   shortfalls by project on positive-demand days. All sites for these selected
+   dates are listed. Missing categories have no comparable examples. Returns
+   are positive magnitudes here and negative in the source CSV. The shared
+   reduction at one project is multiplied by its fixed reach share and added
+   to the other suppliers' effects. Apply the resulting loss only to the
+   storage-backed portion of each schedule. The protected shares differ for
+   diversion and return. The priority result is a separate comparator.
+4. For a below-target example, open the matching project evidence CSV on that
+   day and adjacent days. Check reservoir versus dam FLOW-DECISION, FLOW-MAXLIM,
+   FLOW-MINLIM, RULEID, CONSTRAINTID and ZONEID. Compare FLOW-MAX and FLOW-SPEC
+   candidates, storage, pool inflow, guide curve and elevation. The report's
+   rule_inventory.csv contains zone membership and priority when available.
+   Do not assume recorded IDs equal inventory indices. Confirm the ID mapping
+   and binding constraint in the ResSim decision report or release decision
+   display. A matching numeric rule alone cannot resolve ties or higher-priority
+   overrides. Missing evidence leaves the cause unresolved.
+5. For Green Peter, inspect Foster local flow and change in Foster guide-curve
+   storage alongside Green Peter decision and outflow. Do not compare Foster
+   outflow directly with a Green Peter cap. The existing priority accounting
+   continues to evaluate the downstream Foster target.
