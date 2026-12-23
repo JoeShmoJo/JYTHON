@@ -4,7 +4,17 @@ At CleanUp, WithdrawalAccountingSV calls withdrawal_accounting.py to read daily
 releases and rule outputs. Priority credits releases above tributary minimum.
 Shared applies the percent cut from the larger of combined minimum and
 augmentation. Supplier weights from withdrawal_allocations.py scale only
-storage-supported withdrawals and returns. Routing and DSS stay unchanged.
+storage-supported withdrawals and returns. Routing stays unchanged. DSS publication is optional.
+
+For daily shared output use `withdrawalShortfallMethod: "shared"` and
+`withdrawalWriteSharedDSS: true` in ALL_D. The installer flag `--shared-dss`
+updates only those settings and the accounting helper on an existing installation.
+CleanUp writes raw junction FLOW to the current F-part plus `-BeforeDiversions`
+before changing native FLOW values in the compute window. Later consumers
+of those records see processed flows. Never apply the same withdrawals again.
+Test in a separate simulation. After finalization run
+`python tools/withdrawal_audit/verify_shared_dss.py PATH_TO_COMPUTE_JSON`
+to check the two sets of daily records against the shared CSV.
 
 Both CSVs report local control-point flow as `__original = __raw - __withdrawn
 + __returned` in cfs. Legacy files used `__original` for raw flow and

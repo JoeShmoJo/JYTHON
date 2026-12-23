@@ -82,7 +82,70 @@ class Network(object):
     def printMessage(self, text): pass
 
 
+class Output(Series):
+    def __init__(self, point):
+        self.pool = point
+        self.data = [5000.] * 4
+        self.saved = {}
+    def getTSArray(self): return self.data
+    def getDSSPathname(self): return "//%s/FLOW//1DAY/ALL_D-----0/" % self.pool
+    def getDSSFilename(self): return "simulation.dss"
+    def getInterpUnitsType(self): return "PER-AVER"
+    def setCurrentValue(self, i, value): self.data[i] = value
+    def writeTSDataAs(self, path, kind):
+        self.saved[path] = list(self.data)
+        return True
+    def writeTSData(self): return self.writeTSDataAs(self.getDSSPathname(), "PER-AVER")
+
+
 class Accounting(unittest.TestCase):
+    def test_shared_cleanup_dss(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        net = Network(folder)
+        net.settings.update(withdrawalAccounting=True, withdrawalShortfallMethod="shared",
+                            withdrawalWriteSharedDSS=True)
+        net.settings["_computeReport"]["output_fpart"] = "ALL_D-----0"
+        records = {}
+        def get_series(kind, point, element, param):
+            if kind != "Junction":
+                return Series(point)
+            record = Output(point)
+            record.getDSSFilename = lambda: net.settings["fileNameSimulation"]
+            records[point] = record
+            return record
+        net.getTimeSeries = get_series
+        net.getTSRecordByPathParts = lambda name, param: Series(name)
+        path = wa.postprocess(net)
+        with open(path) as src:
+            rows = list(csv.DictReader(src))
+        self.assertEqual(len(records), 19)
+        for point, record in records.items():
+            self.assertEqual(len(record.saved), 2)
+            self.assertEqual(record.data[0], 5000.)
+            for i, row in enumerate(rows, 1):
+                self.assertAlmostEqual(record.data[i], float(row[point+"__original"]))
+
+    def test_shared_publication(self):
+        a, b = Output("A"), Output("B")
+        args = ({"A":a,"B":b}, [1,2], {"A":[10.,20.],"B":[11.,21.]},
+                {"output_fpart":"ALL_D-----0"}, "simulation.dss")
+        b.writeTSDataAs = lambda *args: False
+        self.assertRaises(IOError, wa.publish_shared, *args)
+        self.assertEqual(a.data, [5000.]*4)
+        del b.writeTSDataAs
+        wa.publish_shared(*args)
+        self.assertEqual(a.saved["//A/FLOW//1DAY/ALL_D-----0-BeforeDiversions/"], [5000.]*4)
+        self.assertEqual(a.saved[a.getDSSPathname()], [5000.,10.,20.,5000.])
+
+    def test_failed_write_restores_raw(self):
+        a, b = Output("A"), Output("B")
+        b.writeTSData = lambda: b.data[1] == 5000.
+        self.assertRaises(IOError, wa.publish_shared, {"A":a,"B":b}, [1],
+                          {"A":[10.],"B":[11.]}, {"output_fpart":"ALL_D-----0"}, "simulation.dss")
+        self.assertEqual(a.saved[a.getDSSPathname()], [5000.]*4)
+        self.assertEqual(b.data, [5000.]*4)
+
     def test_boundaries(self):
         self.assertEqual(wa.account(15, 10, 5)["fraction"], 1.)
         self.assertEqual(wa.account(10, 10, 5)["fraction"], 0.)

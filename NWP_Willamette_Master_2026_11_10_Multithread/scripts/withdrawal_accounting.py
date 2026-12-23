@@ -173,6 +173,52 @@ def rule_values(series, i):
     return values
 
 
+def publish_shared(records, indices, processed, report, simulation):
+    """Save all raw series before changing any native output. Never reroute."""
+    plans = []
+    for point in sorted(records):
+        rec = records[point]
+        path = str(rec.getDSSPathname())
+        parts = path.split("/")
+        if (len(parts) != 8 or parts[0] or parts[-1] or
+                parts[2].upper() != point.upper() or parts[3].upper() != "FLOW" or
+                parts[5].upper() != "1DAY" or not parts[6] or
+                parts[6].upper() != str(report["output_fpart"]).upper()):
+            raise ValueError("Unexpected junction output for %s: %s" % (point, path))
+        filename = str(rec.getDSSFilename())
+        if os.path.normcase(os.path.abspath(filename)) != os.path.normcase(os.path.abspath(simulation)):
+            raise ValueError("Unexpected DSS file for %s: %s (expected %s)" % (point, filename, simulation))
+        parts[6] += "-BeforeDiversions"
+        plans.append((point, rec, path, "/".join(parts), rec.getTSArray()[:]))
+    for point, rec, path, backup, raw in plans:
+        if not rec.writeTSDataAs(backup, rec.getInterpUnitsType()):
+            raise IOError("Cannot save " + backup)
+        if str(rec.getDSSPathname()) != path:
+            rec.setDSSPathname(path)
+            raise IOError("Backup changed native output path " + path)
+    changed = []
+    try:
+        for point, rec, path, backup, raw in plans:
+            changed.append((rec, path, raw))
+            for i, value in izip(indices, processed[point]):
+                rec.setCurrentValue(i, value)
+            if not rec.writeTSData():
+                raise IOError("Cannot write shared flows to " + path)
+    except Exception:
+        failed = []
+        for rec, path, raw in changed:
+            try:
+                for i in indices:
+                    rec.setCurrentValue(i, raw[i])
+                if not rec.writeTSData():
+                    failed.append(path)
+            except Exception:
+                failed.append(path)
+        if failed:
+            raise IOError("Restore failed, check BeforeDiversions for " + str(failed))
+        raise
+
+
 def write_report(network, setup, shared=False):
     from externalRules import DiversionFromCSV as sites
     from externalRules import MinFlowPlusWithdrawal as rule
@@ -199,8 +245,15 @@ def write_report(network, setup, shared=False):
     # Group once. A return uses its diversion's factor but its own location.
     points = sorted(set(point for pair in LOCATIONS.values() for point in pair))
     junctions = {}
+    publish = (shared and setup.varExists("withdrawalWriteSharedDSS") and
+               str(setup.varGet("withdrawalWriteSharedDSS")).lower() == "true")
+    records, processed, indices = {}, {}, []
     for point in points:
-        times, junctions[point] = aligned_series(network, "Junction", point, "", "Flow", times)
+        records[point] = network.getTimeSeries("Junction", point, "", "Flow")
+        times, junctions[point] = checked_series(records[point], point, "Flow", times)
+        if publish:
+            from array import array
+            processed[point] = array("d")
     assignments = []
     for name in names:
         kind, key = name.split(" ", 1)
@@ -268,6 +321,10 @@ def write_report(network, setup, shared=False):
                 if values[-1] < 0:
                     negative += 1
                 row.extend(values)
+                if publish:
+                    processed[point].append(values[-1])
+            if publish:
+                indices.append(i)
             writer.writerow(row)
             count += 1
         if not count:
@@ -280,4 +337,7 @@ def write_report(network, setup, shared=False):
         network.printWarningMessage("Withdrawal accounting: %d negative adjusted point flows" % negative)
     if shared:
         network.printMessage("Withdrawal accounting: days with recorded cut limits %s" % counts)
+    if publish:
+        publish_shared(records, indices, processed, report, setup.varGet("fileNameSimulation"))
+        network.printMessage("Withdrawal accounting: wrote shared FLOW and -BeforeDiversions for %d junctions" % len(points))
     return dest
