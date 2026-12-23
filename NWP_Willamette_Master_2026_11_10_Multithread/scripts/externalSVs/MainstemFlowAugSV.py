@@ -3,7 +3,7 @@ Code to figure out minimum releases to meet minimum flow targets at Salem/Albany
 This module is typically called by scripted rules at the contributing projects.
 This method is not quite as precise as native downstream control rules in ResSim.
 But it is a lot faster and easier to understand.
-Solely a function of unregulated flows. 
+Uses unregulated flows and an optional scheduled net depletion at Salem and Albany.
 The necessary flow augmentation is derived by proportioning the shortfall based on conservation storage. 
 This code should work for timesteps from 1HOUR to 1DAY
 
@@ -271,6 +271,13 @@ class MainstemFlowAugSV(ExternalSV):
         #Helpful for debugging/diagnostic purposes after a simulation has completed
         from augmentation_diagnostics import series_names
         tsNames = series_names(self.resvNamesAll)
+        self.mainstemNet = None
+        if altSetupSV.varExists("mainstemFlowAugIncludeWaterSupply"):
+            import mainstem_net
+            self.mainstemNet = mainstem_net.load(network, altSetupSV, self.useExternalTS)
+            if self.mainstemNet is not None:
+                for location in MAINSTEM_LOCATIONS:
+                    tsNames.extend(["NetFlowAdjustment-"+location, "OperatingFlowTarget-"+location])
         self.initializeLocalTSCs(currentVariable, tsNames)
         self.augmentationStatus.write('initialized',compute_enabled=self.computeSV,
             effective_method='ReadExternalFlowAugTS' if self.useExternalTS else self.mainstemFlowAugMethod,
@@ -314,6 +321,8 @@ class MainstemFlowAugSV(ExternalSV):
         
         #Check up front to see if this has already been calculated before, and skip if so. 
         if self.hasComputed: return None
+        if self.mainstemNet is not None:
+            from mainstem_net import targets as netTargets
         self.hasComputed = True
         self.augmentationStatus.data['calculation_started'] = True
         #Loop through each timestep and do the computations
@@ -345,7 +354,14 @@ class MainstemFlowAugSV(ExternalSV):
                 network.getStateVariable("Min_Flow_Target_%s" %locName).setValue(rts, minFlowTarget)
                 self.setLocalTSValue("MinFlowTarget-%s" %locName, rts, minFlowTarget)
                 #Use the max over the next 3 days to be a little conservative when figuring releases
-                minFlowTarget = max(minFlowTarget, interpTbl(minFlowTable, wyType, date3Days))
+                futureTarget = interpTbl(minFlowTable, wyType, date3Days)
+                if self.mainstemNet is not None:
+                    adjustment, minFlowTarget = netTargets(
+                        self.mainstemNet[locName], curDate, date3Days, minFlowTarget, futureTarget)
+                    self.setLocalTSValue("NetFlowAdjustment-"+locName, rts, adjustment)
+                    self.setLocalTSValue("OperatingFlowTarget-"+locName, rts, minFlowTarget)
+                else:
+                    minFlowTarget = max(minFlowTarget, futureTarget)
                 #If min flow is 0, set min release to 0 to save time and move to next timestep. 
                 if minFlowTarget == 0:
                     for resvName in self.resvNamesSupporting:

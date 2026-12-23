@@ -73,3 +73,29 @@ so the reviewer can distinguish legacy outputs. Avoid the old helper installer.
 
 Run the Jython test from scripts with
 `jython -B externalRules/_offline_tests/check_withdrawal_accounting.py`.
+
+## Internal mainstem augmentation with scheduled net demand
+
+After removing explicit diversions, set `mainstemFlowAugIncludeWaterSupply: true`
+in the active alternative. The targeted installer enables it in ALL_D. False
+or absent preserves the original operation. External augmentation inputs are
+left unchanged. This option assumes separate water supply and hydrologic inputs.
+
+Use full scheduled diversions and signed returns from diversionConfigCSV,
+including permits. No feedback from subsequent curtailments or routing delay.
+At Albany include Diversions 5–15 and Returns 6–15. Reach 5 returns at Salem.
+At Salem include Diversions 2–15 and Returns 2–15, crediting returns at the
+junction before the local Reach 1 up diversion. Neither Wilsonville return
+is credited. These are cumulative adjustments. Never add Albany to Salem.
+
+The original MinFlowTarget stays available for compliance checks. Each active
+target increases by positive net depletion on its own date. Net returns cannot
+lower the target and a zero target stays inactive. The operating target is the
+larger of today's adjusted target and the adjusted target three days ahead.
+NetFlowAdjustment-Salem/Albany records today's applied increment and
+OperatingFlowTarget-Salem/Albany records the resulting lookahead target.
+Existing incidental-flow credits, allocation, maximum releases, storage buffers,
+the higher-of-two project request, and flow cuts remain in force. Actual
+delivery can be lower. Run a new compute to evaluate reservoir responses.
+
+From scripts, test with `jython -B externalRules/_offline_tests/check_mainstem_net.py`.
