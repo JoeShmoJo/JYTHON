@@ -14,8 +14,16 @@ REF = Path(__file__).with_name('reference.json')
 
 
 def read_daily(path, width):
-    sep = '\t' if '\t' in path.open(encoding='utf-8-sig').readline() else ','
+    with path.open(encoding='utf-8-sig') as stream:
+        sep = '\t' if '\t' in stream.readline() else ','
     x = pd.read_csv(path, sep=sep, encoding='utf-8-sig')
+    # Normalize new exports to the legacy internal names for QA and plotting.
+    raw = [k for k in x if k.endswith('__raw')]
+    if raw:
+        pairs = {k: k[:-5]+'__original' for k in raw}
+        if len(raw) != 19 or not set(pairs.values()).issubset(x) or any(k.endswith('__adjusted') for k in x):
+            raise ValueError('Incomplete or mixed junction schema in '+str(path))
+        x.rename(columns={**pairs, **{v: k[:-5]+'__adjusted' for k,v in pairs.items()}}, inplace=True)
     if len(x.columns) != width or x.empty:
         raise ValueError('Unexpected schema or empty file '+str(path))
     t = x.pop('Timestamp').astype(str).str.strip()

@@ -1,5 +1,15 @@
 # WithdrawalAccountingSV daily accounting
 
+At CleanUp, WithdrawalAccountingSV calls withdrawal_accounting.py to read daily
+releases and rule outputs. Priority credits releases above tributary minimum.
+Shared applies the percent cut from the larger of combined minimum and
+augmentation. Supplier weights from withdrawal_allocations.py scale only
+storage-supported withdrawals and returns. Routing and DSS stay unchanged.
+
+Both CSVs report local control-point flow as `__original = __raw - __withdrawn
++ __returned` in cfs. Legacy files used `__original` for raw flow and
+`__adjusted` for processed flow. Use the updated audit and review tools for both.
+
 Keep the working native CleanUp call to `withdrawal_accounting.postprocess(network)`.
 With ResSim closed, use tools/install_withdrawal_methods.py on the watershed root.
 The installer verifies the expected rule return sites, backs up changed files,
@@ -59,7 +69,7 @@ scaling for storage-supported returns. Rebuild the lookup before changing scenar
 Priority writes withdrawals_<F-part>_<compute ID>.csv (205 columns). Shared adds
 the prefix shared_ and 40 fields (combined, augmentation, limit, target for ten
 projects). Blank limits indicate no recorded cap. Minimum deficit and above
-combined remain physical diagnostics. Junction values use original minus local
+combined remain physical diagnostics. Junction values use raw flow minus local
 withdrawals plus local returns, retaining negative results for inspection.
 
 Run tools/withdrawal_review.py with the watershed root. It matches the newest

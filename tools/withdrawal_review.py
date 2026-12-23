@@ -45,6 +45,13 @@ def review(root, path, config, source):
     locations = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
                      and n.targets[0].id == 'LOCATIONS')
     x = pd.read_csv(path, sep=None, engine='python')
+    # Normalize new exports to the legacy internal names for QA and plotting.
+    raw = [k for k in x if k.endswith('__raw')]
+    if raw:
+        pairs = {k: k[:-5]+'__original' for k in raw}
+        if len(raw) != 19 or not set(pairs.values()).issubset(x) or any(k.endswith('__adjusted') for k in x):
+            raise ValueError('Incomplete or mixed junction schema in '+str(path))
+        x.rename(columns={**pairs, **{v: k[:-5]+'__adjusted' for k,v in pairs.items()}}, inplace=True)
     width = len(x.columns)
     projects = [k.split('__')[0] for k in x if k.endswith('__release')]
     points = sorted(set(point for pair in locations.values() for point in pair)) if width in (205,245) else []

@@ -171,7 +171,7 @@ class Accounting(unittest.TestCase):
         self.assertEqual(float(a["11__fraction"]), 1.)
         self.assertEqual(float(a["Detroit__target"]), 2000.)
         self.assertEqual(float(a["Detroit__shortage"]),84.)
-        self.assertAlmostEqual(float(a["Detroit_OUT__adjusted"]),5000-float(a["Diversion 3"]))
+        self.assertAlmostEqual(float(a["Detroit_OUT__original"]),5000-float(a["Diversion 3"]))
         self.assertEqual(len(a),245)
         self.assertTrue(os.path.exists(path))
 
@@ -224,18 +224,18 @@ class Accounting(unittest.TestCase):
         r = 55*(.5+.5*.524170154793)
         self.assertAlmostEqual(float(a["Diversion 3"]), w)
         self.assertAlmostEqual(float(a["Return 3"]), -r)
-        self.assertAlmostEqual(float(a["Detroit_OUT__adjusted"]), 5000-w)
-        self.assertAlmostEqual(float(a["No Santiam_at Mehama__adjusted"]), 5000+r)
-        self.assertAlmostEqual(float(b["Detroit_OUT__adjusted"]), 5000-146*.360662232949)
-        self.assertEqual(float(c["Detroit_OUT__adjusted"]), 4854.)
+        self.assertAlmostEqual(float(a["Detroit_OUT__original"]), 5000-w)
+        self.assertAlmostEqual(float(a["No Santiam_at Mehama__original"]), 5000+r)
+        self.assertAlmostEqual(float(b["Detroit_OUT__original"]), 5000-146*.360662232949)
+        self.assertEqual(float(c["Detroit_OUT__original"]), 4854.)
         for row in (a, b, c):
-            self.assertAlmostEqual(float(row["MF Willamette_at Jasper__adjusted"]),
+            self.assertAlmostEqual(float(row["MF Willamette_at Jasper__original"]),
                 5000. - sum(float(row[n]) for n in ("Diversion 10", "Diversion 11",
                                                      "Return 11", "Return 12")))
-            points = [k[:-10] for k in row if k.endswith("__adjusted")]
+            points = [k[:-10] for k in row if k.endswith("__original")]
             self.assertEqual(len(points), 19)
             self.assertAlmostEqual(
-                sum(float(row[p+"__original"]) - float(row[p+"__adjusted"]) for p in points),
+                sum(float(row[p+"__raw"]) - float(row[p+"__original"]) for p in points),
                 sum(float(row[n]) for n in row if n.startswith(("Diversion ", "Return "))), 5)
         self.assertEqual(float(a["Green Peter__fraction"]), 1.)
         self.assertAlmostEqual(float(a["2__fraction"]), 1.-.5*281600/556300)

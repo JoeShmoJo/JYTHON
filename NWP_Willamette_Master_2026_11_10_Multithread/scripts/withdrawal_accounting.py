@@ -52,7 +52,7 @@ LOCATIONS = {
     '8': ('Mkenzie_nr Walterville', 'McKenzie_nr Coburg'),
     '9': ('Willamette_at Eugene', 'Willamette_at Eugene'),
 }
-POINT_FIELDS = ("original", "withdrawn", "returned", "adjusted")
+POINT_FIELDS = ("raw", "withdrawn", "returned", "original")
 
 
 def point_flows(original, withdrawn, returned):
