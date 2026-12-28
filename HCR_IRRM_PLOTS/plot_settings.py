@@ -13,7 +13,8 @@ def apply_axis_titles(layout):
         if not isinstance(text, str):
             continue
         plain = re.sub(r"<[^>]+>|&nbsp;", " ", text.lower())
-        if (re.search(r"\byears?\b", plain) and re.search(r"\bat\s+or\s+above\b", plain)
+        if (re.search(r"\byears?\b", plain)
+                and re.search(r"\b(?:at\s+or\s+above|met\s+or\s+exceeded)\b", plain)
                 and re.search(r"%|\bpercent(?:age)?\b", plain)):
             if isinstance(title, dict):
                 title["text"] = YEARS_AXIS_TITLE

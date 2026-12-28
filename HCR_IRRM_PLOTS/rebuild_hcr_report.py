@@ -158,6 +158,8 @@ def stage_sources(plots, stage, sim, inputs):
 
 
 def customize_page(content, javascript):
+    # Also cover JS-created layouts outside literal Plotly.newPlot calls.
+    content = content.replace("% of Years Storage Met or Exceeded", YEARS_AXIS_TITLE)
     decoder = json.JSONDecoder()
     edits = []
 
@@ -255,7 +257,8 @@ def main():
             tabs.append(f'<button type="button" data-page="{index}">{title}</button>')
             pages.append(f'<template id="page-{index}"><iframe title="{title}" '
                          f'srcdoc="{html.escape(content, quote=True)}"></iframe></template>')
-    target = plots / "HCR_IRRM_Report.html"
+    target = plots / "output" / "HCR_IRRM_Report.html"
+    target.parent.mkdir(exist_ok=True)
     temporary = target.with_suffix(".tmp")
     temporary.write_text(
         '<!doctype html><html lang="en"><meta charset="utf-8">'
