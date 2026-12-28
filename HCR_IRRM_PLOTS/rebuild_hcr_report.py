@@ -238,8 +238,11 @@ def main():
                          "rss/HCR_IRRM_2027/simulation.dss. Found " + str(candidates))
     print("Watershed", watershed, flush=True)
     sim = watershed / "rss" / "HCR_IRRM_2027"
-    inputs = (args.inputs or (plots / "Hydropower_Estimate" if (plots / "Hydropower_Estimate").is_dir()
-                             else watershed / "scripts/ExternalPython/Hydropower_Estimate")).resolve()
+    inputs = (args.inputs or watershed / "scripts/ExternalPython/Hydropower_Estimate").resolve()
+    spill_config = inputs / "NEW_NTOM_BIOP_02APR2025_CONFIG.csv"
+    print("Spill configuration", spill_config, flush=True)
+    if not spill_config.is_file():
+        raise FileNotFoundError(spill_config)
     for path in [sim / "simulation.dss", sim / "ALL_D.csv.gz",
                  *(sim / f"ALL_D_trial{i}.csv.gz" for i in (1, 2, 3))]:
         if not path.is_file():

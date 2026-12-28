@@ -13,7 +13,7 @@ The builder looks for a sibling with rss/HCR_IRRM_2027/simulation.dss,
 ALL_D.csv.gz and ALL_D_trial1 through ALL_D_trial3.csv.gz. With multiple
 watersheds, place the desired folder name on one line in watershed.txt.
 Keep hydropower input CSVs under scripts/ExternalPython/Hydropower_Estimate
-inside the watershed or in Hydropower_Estimate inside this folder.
+inside the adjacent watershed. Build_Report.cmd ignores copies in the plotting folder.
 Explicit paths still work via
 `python rebuild_hcr_report.py PLOTS WATERSHED --inputs INPUTS`.
 
