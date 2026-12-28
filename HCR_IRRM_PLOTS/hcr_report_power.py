@@ -129,10 +129,12 @@ def report_charts(sim, inputs, labels, colors, legend_ranks, stage):
     out = stage / "tables"
     out.mkdir()
     energy = energy_section(((t, *power[t]) for t in mapping), mapping, out)
+    energy += ("<h2>Monthly generation</h2>"
+               "<p>The monthly Lookout Point plot includes Dexter. The annual tables exclude Dexter.</p>"
+               '<header id="power-trials"></header>' + "".join(power_charts(power, labels, colors, legend_ranks)))
     outlets = outlet_section(((t, *runs[t]) for t in mapping), mapping, out)
     spillway = spillway_section(runs, mapping, inputs, out)
     (stage / "sections.json").write_text(json.dumps([energy, outlets, spillway]), encoding="utf-8")
-    return power_charts(power, labels, colors, legend_ranks)
 
 
 def power_charts(runs, labels, colors, legend_ranks):
@@ -171,7 +173,7 @@ def power_charts(runs, labels, colors, legend_ranks):
             yaxis_title="Monthly average generation (MW)",
             legend=dict(itemclick=False, itemdoubleclick=False),
         )
-        plots.append(figure.to_html(full_html=False, include_plotlyjs=False,
+        plots.append(figure.to_html(full_html=False, include_plotlyjs=(len(plots) == 0),
                                     config={"displaylogo": False}))
     return plots
 
@@ -239,7 +241,7 @@ def energy_section(daily, labels, out):
     detail.columns = [" / ".join(c) for c in detail.columns]
     detail.to_csv(out / "HCR_annual_GWh.csv")
     return f"""<!doctype html><meta charset="utf-8"><title>Hills Creek | Hydropower</title>
-<style>body{{font:17px/1.5 system-ui;color:#17364b;max-width:850px;margin:5% auto;padding:1rem}}
+<style>body{{font:16px/1.5 system-ui;color:#17364b;max-width:1300px;margin:2% auto;padding:1rem}}
 table{{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}}
 th,td{{text-align:right;padding:10px;border-bottom:1px solid #bed1dd}}th:first-child{{text-align:left}}
 thead{{background:#143955;color:white}}tbody tr:last-child{{background:#d9f2ec;font-weight:bold}}

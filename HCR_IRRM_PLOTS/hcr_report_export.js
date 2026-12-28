@@ -67,7 +67,59 @@
     };
   }
 
-  for (const plot of document.querySelectorAll(".js-plotly-plot")) {
-    if (plot.layout && plot.data) addExport(plot);
+  const plots = [...document.querySelectorAll(".js-plotly-plot")]
+    .filter(plot => plot.layout && plot.data);
+  for (const plot of plots) addExport(plot);
+
+  const powerBar = document.getElementById("power-trials");
+  if (powerBar && plots.length) {
+    for (const trace of [...plots[0].data].reverse()) {
+      const label = document.createElement("label");
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.checked = true;
+      check.onchange = () => {
+        for (const plot of plots) {
+          const i = plot.data.findIndex(t => t.meta === trace.meta);
+          if (i >= 0) Plotly.restyle(plot, {visible:check.checked}, [i]);
+        }
+      };
+      label.append(check, " " + trace.name + " ");
+      powerBar.prepend(label);
+    }
+  }
+
+  // Keep the original chart nodes in place for the trial and year controls.
+  if (plots.length > 1) {
+    const jump = document.createElement("select");
+    jump.setAttribute("aria-label", "Jump to plot");
+    jump.style.cssText = "margin:6px 12px;max-width: min(420px,85vw);padding:4px";
+    jump.add(new Option("Jump to plot…", ""));
+    const groups = new Map();
+    plots.forEach((plot, i) => {
+      const title = (plot.layout.title?.text || "Plot " + (i + 1))
+        .replace(/<[^>]+>/g, " ").trim();
+      const group = /boat ramp|accessibility/i.test(title) ? "Boat ramps"
+        : /storage/i.test(title) ? "Storage"
+        : /elevation|pool level/i.test(title) ? "Elevation"
+        : /volume/i.test(title) ? "Volume"
+        : /generation/i.test(title) ? "Generation"
+        : /release|outflow|RO use/i.test(title) ? "Releases"
+        : /inflow/i.test(title) ? "Inflow" : "Other plots";
+      if (!groups.has(group)) {
+        const section = document.createElement("optgroup");
+        section.label = group;
+        jump.append(section);
+        groups.set(group, section);
+      }
+      groups.get(group).append(new Option(title, String(i)));
+    });
+    jump.onchange = () => {
+      if (jump.value !== "") {
+        plots[Number(jump.value)].scrollIntoView({block:"center"});
+        jump.value = "";
+      }
+    };
+    titleOption.after(jump);
   }
 })();

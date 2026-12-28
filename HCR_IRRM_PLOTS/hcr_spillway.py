@@ -51,8 +51,7 @@ def duration(frame, crest, timing=False):
     title = (f"Lookout Point · First reach of {crest:g} ft" if timing else
              "Lookout Point · March 11–October 17")
     fig.update_layout(template="plotly_white", height=490, title=dict(text=title, x=.5),
-                      xaxis=dict(title="% Years" if timing else "% Time", range=[0,100], dtick=10),
-                      legend=dict(orientation="h", y=-.18), margin=dict(b=95))
+                      xaxis=dict(title="% Years" if timing else "% Time", range=[0,100], dtick=10))
     if timing:
         fig.update_yaxes(title="Days after March 11", range=[-6,244],
                          tickvals=[0,30,60,90,120,150,180,CUTOFF])

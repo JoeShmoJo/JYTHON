@@ -20,7 +20,7 @@ Explicit paths still work via
 
 ## Regulating outlet assessment
 
-Build_Report.cmd includes Hydropower summary and Regulating outlets tabs in the main report. It also writes HCR_RO_*.csv
+Build_Report.cmd includes Hydropower and Regulating outlets tabs in the main report. It also writes HCR_RO_*.csv
 tables using the same watershed.txt, hydropower inputs and three HCR scenarios
 as the annual energy summary. The rollups reuse the monthly hydropower calculations. The main report still needs simulation.dss. For each day the
 turbine rating limits flow before the configured spill fraction is applied.
@@ -32,3 +32,11 @@ incremental RO spill and incremental spillway spill, all in cfs.
 Monthly boxes use one mean per complete calendar year including zero days.
 Annual volume sums daily mean cfs times 86400/43560. The combined row sums
 both projects and can count water twice. Positive changes mean more bypass.
+
+## Report navigation
+
+Use Jump to plot to find charts by topic within a tab. Legends start outside
+the upper right of the plotting area. PNG export keeps the current view.
+Monthly volume has its own tab. Hydropower groups the annual tables and
+monthly plots together. Monthly Lookout Point generation includes Dexter,
+while the annual Lookout Point totals exclude it.

@@ -16,7 +16,7 @@ from plot_settings import apply_axis_titles, YEARS_AXIS_TITLE
 PAGES = (
     ("plot_hcr_irrm_plotly.py", "HCR_IRRM_interactive.html", "Overview and annual plots"),
     ("plot_hcr_irrm_year_overlay.py", "HCR_IRRM_year_overlays.html", "Multi-year overlays"),
-    ("plot_hcr_irrm_monthly_volume.py", "HCR_IRRM_monthly_volume.html", "Monthly volume and power"),
+    ("plot_hcr_irrm_monthly_volume.py", "HCR_IRRM_monthly_volume.html", "Monthly volume"),
 )
 PAIR = '(("Hills Creek", "HCR"), ("Lookout Point", "LOP"))'
 TRIO = '(("Hills Creek", "HCR"), ("Lookout Point", "LOP"), ("Blue River", "BLU"))'
@@ -148,7 +148,7 @@ def stage_sources(plots, stage, sim, inputs):
                 raise ValueError('Could not find the monthly plot insertion point')
             code = code.replace(anchor, (
                 '\nfrom hcr_report_power import report_charts\n'
-                f'charts.extend(report_charts(Path({str(sim)!r}), Path({str(inputs)!r}), labels, colors, legend_ranks, Path({str(stage)!r})))\n'
+                f'report_charts(Path({str(sim)!r}), Path({str(inputs)!r}), labels, colors, legend_ranks, Path({str(stage)!r}))\n'
                 + anchor
             ), 1)
         path.write_text(code, encoding="utf-8")
@@ -184,9 +184,10 @@ def customize_page(content, javascript):
         apply_axis_titles(layout)
         if layout.get("showlegend") is not False:
             layout.setdefault("legend", {}).update(orientation="v", x=1.02, y=1,
-                   xanchor="left", yanchor="top", borderwidth=0)
+                   xanchor="left", yanchor="top", borderwidth=0,
+                   xref="paper", yref="paper", traceorder="normal", font=dict(size=13))
             margin = layout.setdefault("margin", {})
-            margin["r"] = max(170, margin.get("r", 0))
+            margin["r"] = max(180, margin.get("r", 0))
         title = layout.get("title", {})
         title = title.get("text", "") if isinstance(title, dict) else title
         if "Boat Ramp Accessibility" in title:
@@ -212,7 +213,7 @@ def customize_page(content, javascript):
     content = re.sub(r"BLU (?:1340&#x27;|1340')(?=</label>)", "Blue River IRRM 1340 ft", content)
     before, closing, after = content.rpartition("</body>")
     if not closing:
-        raise ValueError("Generated page is missing its closing body tag")
+        before, closing, after = content, "", ""
     return before + "<script>" + javascript + "</script>" + closing + after
 
 
@@ -272,9 +273,9 @@ def main():
             content = customize_page(matches[0].read_text(encoding="utf-8-sig"), javascript)
             add_tab(title, content)
         energy, outlets, spillway = json.loads((stage / "sections.json").read_text(encoding="utf-8"))
-        add_tab("Hydropower summary", energy)
-        add_tab("Regulating outlets", outlets + "<script>" + javascript + "</script>")
-        add_tab("LOP spillway", spillway + "<script>" + javascript + "</script>")
+        for title, page in [("Hydropower", energy), ("Regulating outlets", outlets),
+                            ("LOP spillway", spillway)]:
+            add_tab(title, customize_page(page, javascript))
         for table in (stage / "tables").iterdir():
             shutil.copyfile(table, target.parent / table.name)
     temporary = target.with_suffix(".tmp")
@@ -284,6 +285,8 @@ def main():
         '<title>Hills Creek IRRM report</title>'
         '<style>body{margin:0;height:100vh;display:grid;grid-template-rows:auto 1fr;'
         'font:16px system-ui}nav{padding:10px;display:flex;gap:8px;flex-wrap:wrap}'
+        'nav button{padding:7px 12px;color:#143955;background:white;border:1px solid #bed1dd;'
+        'border-radius:5px;cursor:pointer}nav button[aria-pressed=true]{background:#143955;color:white}'
         'main{min-height:0}iframe{width:100%;height:100%;border:0}iframe[hidden]{display:none}</style>'
         '<body><nav>' + "".join(tabs) + '</nav><main></main>' + "".join(pages) +
         '''<script>

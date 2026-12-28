@@ -58,8 +58,7 @@ def chart(monthly, plant):
     fig.update_layout(title=dict(text=f"Estimated RO use ({plant})",x=.5),
                       template="plotly_white",height=530,boxmode="group",
                       xaxis_title="Month",yaxis_title="Monthly average release (cfs)",
-                      yaxis_rangemode="tozero", margin=dict(r=170),
-                      legend=dict(x=1.02,y=1,xanchor="left"))
+                      yaxis_rangemode="tozero")
     return fig
 
 
@@ -89,7 +88,7 @@ def outlet_section(daily, labels, out):
                     config={"displaylogo":False,"modeBarButtonsToRemove":["toImage"]})
                     for i,p in enumerate(summary.index))
     return f"""<!doctype html><meta charset="utf-8"><title>HCR | Regulating outlets</title>
-<style>body{{font:16px/1.5 system-ui;color:#17364b;max-width:1140px;margin:3% auto;padding:1rem}}
+<style>body{{font:16px/1.5 system-ui;color:#17364b;max-width:1300px;margin:2% auto;padding:1rem}}
 table{{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}}
 th,td{{text-align:right;padding:10px;border-bottom:1px solid #bed1dd}}th:first-child{{text-align:left}}
 thead{{background:#143955;color:white}}tbody tr:last-child{{background:#d9f2ec;font-weight:bold}}
@@ -108,4 +107,4 @@ Solid lines show medians, dashed lines show means, and whiskers span the minimum
 {extra.to_html(border=0,float_format=lambda x:f'{x:,.0f}')}
 <p>This is the incremental flow diverted from turbines by designated spillway rules.
 It excludes any spillway use due to turbine capacity limits.</p>
-<header></header>{plots}"""
+<h2>Monthly non-turbine release</h2><header></header>{plots}"""
