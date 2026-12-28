@@ -27,11 +27,17 @@ class OutletTest(unittest.TestCase):
                 if n == 1:
                     frame = frame.drop(5)
                 frame.to_csv(Path(folder)/("ALL_D.csv.gz" if not n else f"ALL_D_trial{n}.csv.gz"),index=False)
-            q, spill, _ = load(daily_operations(Path(folder), inputs, labels), labels)
+            runs = list(daily_operations(Path(folder), inputs, labels))
+            q, spill, _ = load(runs, labels)
+            _, dates, records = next(run for run in runs if run[0] == "baseline")
+            winter = dates.month.isin([11, 12, 1])
+            hcr = records["Hills Creek"]
+            np.testing.assert_allclose(hcr["ro_spill"], np.where(winter, 170, 0))
+            np.testing.assert_allclose(hcr["mw"], hcr["mw"][~winter][0] * np.where(winter, .83, 1))
         monthly, annual, summary = aggregate(q)
         self.assertEqual(list(annual.index), [2000,2001])
         self.assertEqual(len(monthly),24)
-        self.assertAlmostEqual(annual.loc[2000,("Hills Creek","1,511 ft")],170*366*AF)
+        self.assertAlmostEqual(annual.loc[2000,("Hills Creek","1,511 ft")],170*92*AF)
         self.assertAlmostEqual(summary.loc["Hills Creek","1,486 ft"],180*365.5*AF)
         for date, expected in [("2000-05-01",1400),("2000-05-02",840)]:
             self.assertAlmostEqual(spill.loc[date,("Lookout Point","1,511 ft")],expected)
