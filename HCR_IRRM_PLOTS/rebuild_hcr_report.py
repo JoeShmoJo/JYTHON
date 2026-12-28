@@ -1,5 +1,6 @@
 """Rebuild the HCR four-trial report from the plotting scripts and new run outputs."""
 import argparse
+import filecmp
 import html
 import json
 import math
@@ -22,6 +23,11 @@ PAIR = '(("Hills Creek", "HCR"), ("Lookout Point", "LOP"))'
 TRIO = '(("Hills Creek", "HCR"), ("Lookout Point", "LOP"), ("Blue River", "BLU"))'
 
 JUNE_PLOTS = '''
+from pathlib import Path as _OutputPath
+for _trial, _frame in scope["data_by_scn"].items():
+    if _trial in ("baseline", "alt1", "alt2", "alt3"):
+        _frame.to_csv(_OutputPath("DSS_" + _trial + ".csv"), encoding="utf-8-sig")
+
 def add_june_storage():
     runs = scope["data_by_scn"]
     aliases = scope["reservoir_alias_map"]
@@ -147,8 +153,8 @@ def stage_sources(plots, stage, sim, inputs):
             if anchor not in code:
                 raise ValueError('Could not find the monthly plot insertion point')
             code = code.replace(anchor, (
-                '\nfrom hcr_report_power import report_charts\n'
-                f'report_charts(Path({str(sim)!r}), Path({str(inputs)!r}), labels, colors, legend_ranks, Path({str(stage)!r}))\n'
+                '\nimport json as _json\nfrom pathlib import Path as _StylePath\n'
+                '_StylePath("style.json").write_text(_json.dumps([labels, colors, legend_ranks]), encoding="utf-8")\n'
                 + anchor
             ), 1)
         path.write_text(code, encoding="utf-8")
@@ -217,6 +223,82 @@ def customize_page(content, javascript):
     return before + "<script>" + javascript + "</script>" + closing + after
 
 
+def fingerprint(paths):
+    result = []
+    for path in paths:
+        info = path.stat()
+        result.append([str(path.resolve()), info.st_size, info.st_mtime_ns])
+    return result
+
+
+def cached_files(cache, key, stage, generate):
+    """Store only generated report files. Never run code from the cache."""
+    from zipfile import ZipFile, BadZipFile, ZIP_DEFLATED
+    from tempfile import NamedTemporaryFile
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    signature = key()
+    try:
+        with ZipFile(cache) as archive:
+            if json.loads(archive.read("key.json")) == signature:
+                names = [n for n in archive.namelist() if n != "key.json"]
+                for name in names:
+                    if not re.fullmatch(r"(?:DSS_(?:baseline|alt[123])\.csv|page[0-2]\.html|style\.json|sections\.json|tables/[\w.-]+\.csv(?:\.gz)?)", name):
+                        raise ValueError("Unexpected cache file")
+                    archive.extract(name, stage)
+                print("Reusing", cache.name, flush=True)
+                return
+    except (OSError, BadZipFile, KeyError, ValueError):
+        pass
+    print("Building", cache.name, flush=True)
+    files = generate()
+    if signature != key():
+        raise RuntimeError("Source changed during report build. Retry after simulation finishes.")
+    with NamedTemporaryFile(dir=cache.parent, delete=False) as tmp:
+        temp = Path(tmp.name)
+    try:
+        with ZipFile(temp, "w", ZIP_DEFLATED, compresslevel=1) as archive:
+            archive.writestr("key.json", json.dumps(signature))
+            for path in files:
+                archive.write(path, path.relative_to(stage).as_posix())
+        os.replace(temp, cache)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def build_sources(stage, sim, inputs, cache):
+    import hashlib
+    from hcr_report_power import report_charts
+    scripts = [stage / name for name in ["plot_hcr_irrm_dss.py", *(p[0] for p in PAGES)]]
+    scripts_hash = [hashlib.sha256(p.read_bytes()).hexdigest() for p in scripts]
+    style = stage / "style.json"
+    pages = [stage / f"page{i}.html" for i in range(len(PAGES))]
+
+    def generate_pages():
+        for (script, filename, _), page in zip(PAGES, pages):
+            subprocess.run([sys.executable, str(stage / script)], cwd=stage, check=True)
+            matches = list(stage.rglob(filename))
+            if len(matches) != 1:
+                raise ValueError(f"Expected one generated {filename}, found {len(matches)}")
+            shutil.copyfile(matches[0], page)
+        return pages + [style] + [stage / f"DSS_{trial}.csv"
+                                  for trial in ("baseline", "alt1", "alt2", "alt3")]
+
+    cached_files(cache / "dss.zip", lambda: [scripts_hash, fingerprint([sim / "simulation.dss"])],
+                 stage, generate_pages)
+
+    def generate_tables():
+        report_charts(sim, inputs, *json.loads(style.read_text(encoding="utf-8")), stage)
+        return [stage / "sections.json", *(stage / "tables").iterdir()]
+
+    sources = [sim / ("ALL_D" + (f"_trial{i}" if i else "") + ".csv.gz") for i in range(4)]
+    sources += [inputs / n for n in [SPILL_CONFIG, "TailwaterElev.csv", "PowerhouseCapacity.csv",
+                                     "PowerhouseEfficiency.csv", "ReleaseCapacity.csv"]]
+    modules = [stage / n for n in ("hcr_report_power.py", "hcr_outlets.py", "hcr_spillway.py")]
+    version = [hashlib.sha256(p.read_bytes()).hexdigest() for p in [style, scripts[1], *modules]]
+    cached_files(cache / "operations.zip", lambda: [version, fingerprint(sources)], stage, generate_tables)
+    return pages
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plots", nargs="?", type=Path, default=Path(__file__).resolve().parent)
@@ -265,19 +347,18 @@ def main():
     with TemporaryDirectory(prefix="hcr-report-") as temp:
         stage = Path(temp)
         stage_sources(plots, stage, sim, inputs)
-        for script, filename, title in PAGES:
-            subprocess.run([sys.executable, str(stage / script)], cwd=stage, check=True)
-            matches = list(stage.rglob(filename))
-            if len(matches) != 1:
-                raise ValueError(f"Expected one generated {filename}, found {len(matches)}")
-            content = customize_page(matches[0].read_text(encoding="utf-8-sig"), javascript)
-            add_tab(title, content)
+        raw = build_sources(stage, sim, inputs, plots / ".hcr_cache")
+        for (_, _, title), page in zip(PAGES, raw):
+            add_tab(title, customize_page(page.read_text(encoding="utf-8-sig"), javascript))
         energy, outlets, spillway = json.loads((stage / "sections.json").read_text(encoding="utf-8"))
         for title, page in [("Hydropower", energy), ("Regulating outlets", outlets),
                             ("LOP spillway", spillway)]:
             add_tab(title, customize_page(page, javascript))
-        for table in (stage / "tables").iterdir():
-            shutil.copyfile(table, target.parent / table.name)
+        for table in [*(stage / f"DSS_{trial}.csv" for trial in ("baseline","alt1","alt2","alt3")),
+                      *(stage / "tables").iterdir()]:
+            destination = target.parent / table.name
+            if not destination.exists() or not filecmp.cmp(table, destination, shallow=False):
+                shutil.copyfile(table, destination)
     temporary = target.with_suffix(".tmp")
     temporary.write_text(
         '<!doctype html><html lang="en"><meta charset="utf-8">'

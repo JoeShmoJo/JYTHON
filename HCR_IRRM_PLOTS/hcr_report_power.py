@@ -127,7 +127,15 @@ def report_charts(sim, inputs, labels, colors, legend_ranks, stage):
     power = {t: (dates, {p: records[p]["mw"] for p in PLANTS})
              for t, (dates, records) in runs.items()}
     out = stage / "tables"
-    out.mkdir()
+    out.mkdir(exist_ok=True)
+    units = {"elevation":"ft", "mw":"MW", "outflow":"cfs", "turbine":"cfs",
+             "excess":"cfs", "ro_spill":"cfs", "spillway_spill":"cfs"}
+    for trial, (dates, plants) in runs.items():
+        frame = pd.DataFrame({f"{plant} {field} ({units[field]})": values
+                              for plant, record in plants.items() for field, values in record.items()},
+                             index=dates)
+        frame.insert(0, "Scenario", labels[trial])
+        frame.to_csv(out / f"Daily_{trial}.csv", index_label="Interval ending date")
     energy = energy_section(((t, *power[t]) for t in mapping), mapping, out)
     energy += ("<h2>Monthly generation</h2>"
                "<p>The monthly Lookout Point plot includes Dexter. The annual tables exclude Dexter.</p>"

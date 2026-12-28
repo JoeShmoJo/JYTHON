@@ -40,3 +40,20 @@ the upper right of the plotting area. PNG export keeps the current view.
 Monthly volume has its own tab. Hydropower groups the annual tables and
 monthly plots together. Monthly Lookout Point generation includes Dexter,
 while the annual Lookout Point totals exclude it.
+
+## Daily data and repeat builds
+
+Open output/Daily_baseline.csv or Daily_alt1.csv through Daily_alt3.csv in Excel.
+Each row has the scenario and interval ending date. Columns include elevation,
+generation, outflow, turbine flow and bypass components with units. Dexter uses
+assumed elevation and Lookout Point outflow. DSS_baseline.csv and DSS_alt1.csv
+through DSS_alt3.csv contain the overview input frames with their source index.
+The daily operations dates use the existing one-day shift from archive midnight.
+
+The first build creates .hcr_cache beside Build_Report.cmd. The DSS cache holds
+generated pages and overview data. A separate operations cache holds tables and
+chart sections. The builder checks source paths, sizes and modification times and
+the relevant scripts. Changes to spill rules or trial archives only refresh operations.
+An unchanged build still assembles HTML and restores missing CSVs. Keep the original
+input files available. To force a clean read after replacing a file with identical
+size and timestamp, rename .hcr_cache before building. Keep caches local.
