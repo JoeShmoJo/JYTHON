@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 
+SPILL_CONFIG = "NEW_NTOM_BIOP_HCR_IRRM_1486.csv"
 PLANTS = {"Hills Creek": "HCR", "Lookout Point": "LOP", "Dexter": "DEX"}
 TRIALS = ("baseline", "alt1", "alt2", "alt3")
 MW_PER_CFS_FT = 1000 * 9.80665 * 0.028316846592 * 0.3048 / 1e6
@@ -63,7 +64,7 @@ def daily_operations(sim, inputs, trials):
             if row:
                 name, value = row if len(row) == 2 else row[0].rsplit(",", 1)
                 tailwater[name.strip().casefold()] = float(value)
-    rules = read_rules(inputs / "NEW_NTOM_BIOP_02APR2025_CONFIG.csv")
+    rules = read_rules(inputs / SPILL_CONFIG)
 
     ratings = {}
     for name in PLANTS:

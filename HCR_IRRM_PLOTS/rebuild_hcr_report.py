@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from hcr_report_power import SPILL_CONFIG
 from plot_settings import apply_axis_titles, YEARS_AXIS_TITLE
 
 PAGES = (
@@ -239,10 +240,12 @@ def main():
     print("Watershed", watershed, flush=True)
     sim = watershed / "rss" / "HCR_IRRM_2027"
     inputs = (args.inputs or watershed / "scripts/ExternalPython/Hydropower_Estimate").resolve()
-    spill_config = inputs / "NEW_NTOM_BIOP_02APR2025_CONFIG.csv"
+    spill_config = inputs / SPILL_CONFIG
     print("Spill configuration", spill_config, flush=True)
-    if not spill_config.is_file():
-        raise FileNotFoundError(spill_config)
+    for filename in (SPILL_CONFIG, "TailwaterElev.csv", "PowerhouseCapacity.csv",
+                     "PowerhouseEfficiency.csv", "ReleaseCapacity.csv"):
+        if not (inputs / filename).is_file():
+            raise FileNotFoundError(inputs / filename)
     for path in [sim / "simulation.dss", sim / "ALL_D.csv.gz",
                  *(sim / f"ALL_D_trial{i}.csv.gz" for i in (1, 2, 3))]:
         if not path.is_file():
