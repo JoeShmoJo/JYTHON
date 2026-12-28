@@ -16,3 +16,18 @@ Keep hydropower input CSVs under scripts/ExternalPython/Hydropower_Estimate
 inside the watershed or in Hydropower_Estimate inside this folder.
 Explicit paths still work via
 `python rebuild_hcr_report.py PLOTS WATERSHED --inputs INPUTS`.
+
+## Regulating outlet assessment
+
+Run Build_Outlets.cmd to generate output/HCR_outlets.html and HCR_RO_*.csv
+tables using the same watershed.txt, hydropower inputs and three HCR scenarios
+as the annual energy summary. No DSS reads are required. For each day the
+turbine rating limits flow before the configured spill fraction is applied.
+The MW rating limits generation only. The reported RO proxy equals total
+outflow minus the resulting turbine flow. It includes spillway bypass.
+The daily audit splits this residual into excess above turbine capacity,
+incremental RO spill and incremental spillway spill, all in cfs.
+
+Monthly boxes use one mean per complete calendar year including zero days.
+Annual volume sums daily mean cfs times 86400/43560. The combined row sums
+both projects and can count water twice. Positive changes mean more bypass.

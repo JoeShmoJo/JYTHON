@@ -40,14 +40,14 @@ def read_rules(path):
                     values["outlet"].upper() not in {"RO", "SPWY"} or
                     operation not in {"<", ">"} or not 0 <= share <= 1):
                 raise ValueError(f"Invalid spill rule for {alias}: {row}")
-            rules[alias].append((start.month * 100 + start.day, end.month * 100 + end.day,
+            rules[alias].append((values["outlet"].upper(), start.month * 100 + start.day, end.month * 100 + end.day,
                                  operation, threshold, share))
     if any(not entries for entries in rules.values()):
         raise ValueError(f"Expected HCR, LOP, and DEX spill rules in {path}")
     return rules
 
 
-def daily_power(sim, inputs, trials):
+def daily_operations(sim, inputs, trials):
     outlets = pd.read_csv(inputs / "ReleaseCapacity.csv", header=None,
                           names=["plant", "outlet", "elev", "cfs"])
     penstocks = outlets.loc[outlets["outlet"].eq("Power Plant")]
@@ -73,13 +73,14 @@ def daily_power(sim, inputs, trials):
                 raise ValueError(f"Missing or duplicate {column} curve for {name}")
             ratings[name, column] = (points["elev"], points[column])
 
-    def daily_mw(name, dates, frame):
+    def operations(name, dates, frame):
         elevation = frame[f"{name}__Elev"].to_numpy()
         outflow = frame[f"{name}__Flow-OUT"].to_numpy()
         month_day = dates.month * 100 + dates.day
         spill = np.zeros(len(dates))
         matched = np.zeros(len(dates), dtype=bool)
-        for start, end, operation, threshold, share in rules[PLANTS[name]]:
+        spillway = np.zeros(len(dates))
+        for outlet, start, end, operation, threshold, share in rules[PLANTS[name]]:
             season = ((month_day >= start) & (month_day <= end) if start <= end
                       else (month_day >= start) | (month_day <= end))
             active = season & (elevation < threshold if operation == "<" else elevation > threshold)
@@ -87,11 +88,17 @@ def daily_power(sim, inputs, trials):
                 raise ValueError(f"Overlapping spill rules for {name}")
             matched |= active
             spill[active] = share
+            if outlet == "SPWY":
+                spillway[active] = share
         turbine_flow = np.minimum(outflow, np.interp(elevation, *ratings[name, "cfs"], left=0))
         head = np.maximum(elevation - tailwater[name.casefold()], 0)
         operating_mw = MW_PER_CFS_FT * efficiency.loc[name] * turbine_flow * head
         limit = np.interp(elevation, *ratings[name, "mw"], left=0)
-        return np.minimum(operating_mw, limit) * (1 - spill)
+        # The MW ceiling limits power, not the hydraulic rating of the turbine.
+        return dict(mw=np.minimum(operating_mw, limit) * (1 - spill),
+                    outflow=outflow, turbine=turbine_flow * (1 - spill),
+                    excess=outflow - turbine_flow, ro_spill=turbine_flow * (spill - spillway),
+                    spillway_spill=turbine_flow * spillway)
 
     columns = [f"{name}__{field}" for name in ("Hills Creek", "Lookout Point")
                for field in ("Elev", "Flow-OUT")]
@@ -107,8 +114,12 @@ def daily_power(sim, inputs, trials):
         frame = frame.where(np.isfinite(frame) & frame.ge(0) & frame.lt(1e30))
         frame["Dexter__Elev"] = 693.0
         frame["Dexter__Flow-OUT"] = frame["Lookout Point__Flow-OUT"]
-        power = {name: daily_mw(name, dates, frame) for name in PLANTS}
-        yield trial, dates, power
+        yield trial, dates, {name: operations(name, dates, frame) for name in PLANTS}
+
+
+def daily_power(sim, inputs, trials):
+    for trial, dates, records in daily_operations(sim, inputs, trials):
+        yield trial, dates, {p: records[p]["mw"] for p in PLANTS}
 
 
 def power_charts(sim, inputs, labels, colors, legend_ranks):
