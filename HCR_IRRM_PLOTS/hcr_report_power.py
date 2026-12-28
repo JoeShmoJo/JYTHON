@@ -1,10 +1,13 @@
-"""Monthly idealized hydropower from the POR trial archives."""
+"""Annual and monthly idealized hydropower from the POR trial archives."""
 from calendar import month_abbr
 import csv
+import ast
+import re
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import plotly.graph_objects as go
+
 
 PLANTS = {"Hills Creek": "HCR", "Lookout Point": "LOP", "Dexter": "DEX"}
 TRIALS = ("baseline", "alt1", "alt2", "alt3")
@@ -44,7 +47,7 @@ def read_rules(path):
     return rules
 
 
-def power_charts(sim, inputs, labels, colors, legend_ranks):
+def daily_power(sim, inputs, trials):
     outlets = pd.read_csv(inputs / "ReleaseCapacity.csv", header=None,
                           names=["plant", "outlet", "elev", "cfs"])
     penstocks = outlets.loc[outlets["outlet"].eq("Power Plant")]
@@ -92,8 +95,8 @@ def power_charts(sim, inputs, labels, colors, legend_ranks):
 
     columns = [f"{name}__{field}" for name in ("Hills Creek", "Lookout Point")
                for field in ("Elev", "Flow-OUT")]
-    monthly = {"Hills Creek": {}, "Lookout Point + Dexter": {}}
-    for number, trial in enumerate(TRIALS):
+    for trial in trials:
+        number = TRIALS.index(trial)
         file = sim / ("ALL_D.csv.gz" if number == 0 else f"ALL_D_trial{number}.csv.gz")
         frame = pd.read_csv(file, usecols=["Timestamp", *columns])
         stamps = pd.DatetimeIndex(pd.to_datetime(frame.pop("Timestamp"), errors="raise"))
@@ -105,6 +108,13 @@ def power_charts(sim, inputs, labels, colors, legend_ranks):
         frame["Dexter__Elev"] = 693.0
         frame["Dexter__Flow-OUT"] = frame["Lookout Point__Flow-OUT"]
         power = {name: daily_mw(name, dates, frame) for name in PLANTS}
+        yield trial, dates, power
+
+
+def power_charts(sim, inputs, labels, colors, legend_ranks):
+    import plotly.graph_objects as go
+    monthly = {"Hills Creek": {}, "Lookout Point + Dexter": {}}
+    for trial, dates, power in daily_power(sim, inputs, TRIALS):
         for name, values in (("Hills Creek", power["Hills Creek"]),
                              ("Lookout Point + Dexter", power["Lookout Point"] + power["Dexter"])):
             groups = pd.Series(values, index=dates).groupby(dates.to_period("M"))
@@ -140,3 +150,100 @@ def power_charts(sim, inputs, labels, colors, legend_ranks):
         plots.append(figure.to_html(full_html=False, include_plotlyjs=False,
                                     config={"displaylogo": False}))
     return plots
+
+
+SCENARIOS = {"1541": "No restriction", "1511": "1,511 ft", "1486": "1,486 ft"}
+PROJECTS = ["Hills Creek", "Lookout Point"]
+
+
+def scenario_map(source):
+    """Read the plot legend without executing the plotting scripts."""
+    tree = ast.parse(source.read_text(encoding="utf-8-sig"))
+    found = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Dict):
+            continue
+        for key, value in zip(node.keys, node.values):
+            trial = getattr(key, "value", None)
+            if trial not in TRIALS[:3]:
+                continue
+            label = str(getattr(value, "value", "")).replace(",", "")
+            match = re.fullmatch(r"(?:HCR|Hills Creek)?\s*(1541|1511|1486)(?:\.0)?\s*(?:ft|')?", label, re.I)
+            if match:
+                found.setdefault(match[1], set()).add(trial)
+    if any(len(found.get(k, [])) != 1 for k in SCENARIOS) or len(set.union(*found.values())) != 3:
+        raise ValueError(f"Could not confirm HCR trial labels in {source}. Found {found}")
+    return {next(iter(found[k])): title for k, title in SCENARIOS.items()}
+
+
+def annual_rollup(daily, labels):
+    columns = {}
+    for trial, dates, power in daily:
+        for plant in PROJECTS:
+            columns[plant, labels[trial]] = pd.Series(power[plant], index=dates)
+    frame = pd.DataFrame(columns).sort_index()
+    frame = frame.where(np.isfinite(frame) & (frame >= 0))
+    grouped = frame.groupby(frame.index.year)
+    required = pd.Series([pd.Timestamp(int(y), 12, 31).dayofyear for y in grouped.size().index],
+                         index=grouped.size().index)
+    valid = grouped.count().eq(required, axis=0).all(axis=1)
+    annual = grouped.sum().loc[valid] * 24 / 1000
+    if annual.empty:
+        raise ValueError("No complete calendar years shared by both plants and all scenarios")
+    annual.index.name = "Year"
+    tables = {p: annual[p] for p in PROJECTS}
+    tables["Combined"] = tables[PROJECTS[0]] + tables[PROJECTS[1]]
+    detail = pd.concat(tables, axis=1)
+    summary = pd.DataFrame({p: table.mean() for p, table in tables.items()}).T
+    return summary[list(SCENARIOS.values())], detail, required.index[~valid].tolist()
+
+
+def rollup(folder):
+    name = (folder / "watershed.txt").read_text(encoding="utf-8-sig").strip()
+    watershed = folder.parent / name
+    sim = watershed / "rss/HCR_IRRM_2027"
+    inputs = folder / "Hydropower_Estimate"
+    if not inputs.is_dir():
+        inputs = watershed / "scripts/ExternalPython/Hydropower_Estimate"
+    labels = scenario_map(folder / "plot_hcr_irrm_plotly.py")
+    print("Watershed", watershed, "Trial labels", labels)
+    summary, detail, excluded = annual_rollup(daily_power(sim, inputs, labels), labels)
+    delta = summary.iloc[:, 1:].sub(summary.iloc[:, 0], axis=0)
+    years = detail.index
+    coverage = f"{len(years)} complete calendar years, {years.min()} to {years.max()}"
+    gaps = [str(y) for y in excluded if years.min() < y < years.max()]
+    if gaps:
+        coverage += " excluding " + ", ".join(gaps)
+    print(coverage, "Excluded years", excluded)
+    print("Average annual generation (GWh/year)")
+    print(summary.to_string(float_format=lambda x: f"{x:,.2f}"))
+    print("Change from no restriction (GWh/year)")
+    print(delta.to_string(float_format=lambda x: f"{x:+,.2f}"))
+    out = folder / "output"
+    out.mkdir(exist_ok=True)
+    summary.to_csv(out / "HCR_average_GWh_per_year.csv", index_label="Project")
+    detail.columns = [" / ".join(c) for c in detail.columns]
+    detail.to_csv(out / "HCR_annual_GWh.csv")
+    page = out / "HCR_hydropower.html"
+    page.write_text(f"""<!doctype html><meta charset="utf-8"><title>Hills Creek | Hydropower</title>
+<style>body{{font:17px/1.5 system-ui;color:#17364b;max-width:850px;margin:5% auto;padding:1rem}}
+table{{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}}
+th,td{{text-align:right;padding:10px;border-bottom:1px solid #bed1dd}}th:first-child{{text-align:left}}
+thead{{background:#143955;color:white}}tbody tr:last-child{{background:#d9f2ec;font-weight:bold}}
+p{{color:#435d6e}}h2{{font-size:19px;margin-top:32px}}h1{{line-height:1.2}}</style>
+<h1>Hills Creek pool restrictions and hydropower</h1><p>{coverage} · Idealized ResSim estimates</p>
+<h2>Average annual generation (GWh/year)</h2>
+{summary.to_html(border=0,float_format=lambda x:f'{x:,.2f}')}
+<h2>Change from no restriction (GWh/year)</h2>
+{delta.to_html(border=0,float_format=lambda x:f'{x:+,.2f}')}
+<p>Restrictions apply to Hills Creek. The 1,541 ft scenario represents no additional restriction.
+Combined generation includes Hills Creek and Lookout Point only. Dexter is excluded.</p>
+<p>Daily estimates use simulated pool elevation and outflow, fixed tailwater and efficiency,
+turbine and generator capacity limits, and modeled spill adjustments. Annual energy sums daily
+MW × 24 hours. These estimates do not account for actual outages or market dispatch.
+Totals use unrounded values.</p>""", encoding="utf-8")
+    print(page)
+
+
+if __name__ == "__main__":
+    rollup(Path(__file__).resolve().parent)
