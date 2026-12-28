@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from plot_settings import apply_axis_titles, YEARS_AXIS_TITLE
 
 PAGES = (
     ("plot_hcr_irrm_plotly.py", "HCR_IRRM_interactive.html", "Overview and annual plots"),
@@ -78,7 +79,7 @@ def add_annual_maximum_elevation():
             levels, counts = np.unique(values.to_numpy(), return_counts=True)
             curves[trial] = (100 * np.cumsum(counts[::-1]) / len(shared), levels[::-1])
         add_plot(curves, f"{name} Annual Maximum Elevation",
-                 "Calendar years at or above elevation (%)", "Maximum daily elevation (ft)")
+                 YEARS_LABEL, "Maximum daily elevation (ft)")
         figures[-1].update_traces(mode="lines+markers", line_shape="vh", marker=dict(size=4))
         figures[-1].update_xaxes(range=[0, 100])
 
@@ -131,7 +132,7 @@ def stage_sources(plots, stage, sim, inputs):
     code = code.replace('("Lookout Point", "LOP_elev"))',
                         '("Lookout Point", "LOP_elev"), ("Blue River", "BLU_elev"))')
     if "def add_annual_maximum_elevation(" not in code:
-        code = code.replace("def annual_plots():", ANNUAL_MAX_PLOTS + "def annual_plots():", 1)
+        code = code.replace("def annual_plots():", ANNUAL_MAX_PLOTS.replace("YEARS_LABEL", repr(YEARS_AXIS_TITLE)) + "def annual_plots():", 1)
     overview.write_text(code, encoding="utf-8")
 
     for filename, _, _ in PAGES[1:]:
@@ -176,6 +177,7 @@ def customize_page(content, javascript):
             continue
         if not isinstance(layout, dict) or not isinstance(traces, list) or not isinstance(config, dict):
             continue
+        apply_axis_titles(layout)
         if layout.get("showlegend") is not False:
             layout.setdefault("legend", {}).update(orientation="v", x=1.02, y=1,
                    xanchor="left", yanchor="top", borderwidth=0)
@@ -212,13 +214,29 @@ def customize_page(content, javascript):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("plots", type=Path)
-    parser.add_argument("watershed", type=Path)
+    parser.add_argument("plots", nargs="?", type=Path, default=Path(__file__).resolve().parent)
+    parser.add_argument("watershed", nargs="?", type=Path)
     parser.add_argument("--inputs", type=Path, help="Hydropower input folder")
     args = parser.parse_args()
-    plots, watershed = args.plots.resolve(), args.watershed.resolve()
+    plots = args.plots.resolve()
+    if args.watershed:
+        watershed = args.watershed.resolve()
+    else:
+        choice = plots / "watershed.txt"
+        name = choice.read_text(encoding="utf-8-sig").strip() if choice.exists() else ""
+        candidates = [d for d in plots.parent.iterdir()
+                      if (d / "rss/HCR_IRRM_2027/simulation.dss").is_file()]
+        if name and (plots.parent / name) in candidates:
+            watershed = plots.parent / name
+        elif len(candidates) == 1 and (not name or not (plots.parent / name).exists()):
+            watershed = candidates[0]
+        else:
+            parser.error("Set watershed.txt to the sibling folder name containing "
+                         "rss/HCR_IRRM_2027/simulation.dss. Found " + str(candidates))
+    print("Watershed", watershed, flush=True)
     sim = watershed / "rss" / "HCR_IRRM_2027"
-    inputs = args.inputs or watershed / "scripts" / "ExternalPython" / "Hydropower_Estimate"
+    inputs = (args.inputs or (plots / "Hydropower_Estimate" if (plots / "Hydropower_Estimate").is_dir()
+                             else watershed / "scripts/ExternalPython/Hydropower_Estimate")).resolve()
     for path in [sim / "simulation.dss", sim / "ALL_D.csv.gz",
                  *(sim / f"ALL_D_trial{i}.csv.gz" for i in (1, 2, 3))]:
         if not path.is_file():
