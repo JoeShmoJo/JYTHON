@@ -1,10 +1,9 @@
 """Monthly regulating outlet use and annual volumes from the idealized hydropower calculation."""
 from calendar import month_abbr
-from pathlib import Path
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
-from hcr_report_power import PROJECTS, SCENARIOS, daily_operations, scenario_map
+from hcr_report_power import PROJECTS, SCENARIOS
 
 AF = 86400 / 43560
 COMBINED = "Combined outlet use"
@@ -12,9 +11,9 @@ COLORS = ["#2ca02c", "#1f77b4", "#d62728"]
 LEGEND = ["HCR 1541'", "HCR 1511'", "HCR 1486'"]
 
 
-def load(sim, inputs, labels):
+def load(daily, labels):
     series, spillway, audit = {}, {}, {}
-    for trial, dates, records in daily_operations(sim, inputs, labels):
+    for trial, dates, records in daily:
         for plant in PROJECTS:
             record = records[plant]
             key = plant, labels[trial]
@@ -64,13 +63,8 @@ def chart(monthly, plant):
     return fig
 
 
-def report(folder):
-    ws = folder.parent / (folder/"watershed.txt").read_text(encoding="utf-8-sig").strip()
-    labels = scenario_map(folder/"plot_hcr_irrm_plotly.py")
-    inputs = folder/"Hydropower_Estimate"
-    if not inputs.is_dir():
-        inputs = ws/"scripts/ExternalPython/Hydropower_Estimate"
-    frame, spillway, audit = load(ws/"rss/HCR_IRRM_2027", inputs, labels)
+def outlet_section(daily, labels, out):
+    frame, spillway, audit = load(daily, labels)
     monthly, annual, summary = aggregate(frame)
     delta = summary.iloc[:,1:].sub(summary.iloc[:,0],axis=0)
     years = annual.index
@@ -80,8 +74,6 @@ def report(folder):
         coverage += ". Excluded incomplete years: " + ", ".join(map(str,excluded))
     print(coverage, labels)
     _, _, extra = aggregate(spillway.where(frame.notna()))
-    out = folder/"output"
-    out.mkdir(exist_ok=True)
     audit.loc[audit.index.get_level_values("Date").year.isin(years)].to_csv(
         out/"HCR_RO_daily_cfs.csv.gz",float_format="%.10g")
     for table, name, index in [(extra,"spillway_increment_AF_per_year","Project"),
@@ -96,9 +88,7 @@ def report(folder):
     plots = "".join(chart(monthly,p).to_html(full_html=False,include_plotlyjs=(i==0),
                     config={"displaylogo":False,"modeBarButtonsToRemove":["toImage"]})
                     for i,p in enumerate(summary.index))
-    export = (folder/"hcr_report_export.js").read_text(encoding="utf-8")
-    page = out/"HCR_outlets.html"
-    page.write_text(f"""<!doctype html><meta charset="utf-8"><title>HCR | Regulating outlets</title>
+    return f"""<!doctype html><meta charset="utf-8"><title>HCR | Regulating outlets</title>
 <style>body{{font:16px/1.5 system-ui;color:#17364b;max-width:1140px;margin:3% auto;padding:1rem}}
 table{{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}}
 th,td{{text-align:right;padding:10px;border-bottom:1px solid #bed1dd}}th:first-child{{text-align:left}}
@@ -118,9 +108,4 @@ Solid lines show medians, dashed lines show means, and whiskers span the minimum
 {extra.to_html(border=0,float_format=lambda x:f'{x:,.0f}')}
 <p>This is the incremental flow diverted from turbines by designated spillway rules.
 It excludes any spillway use due to turbine capacity limits.</p>
-<header></header>{plots}<script>{export}</script>""",encoding="utf-8")
-    print(page)
-
-
-if __name__ == "__main__":
-    report(Path(__file__).resolve().parent)
+<header></header>{plots}"""

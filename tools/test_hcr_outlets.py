@@ -8,6 +8,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "HCR_IRRM_PLOTS"))
+from hcr_report_power import daily_operations
 from hcr_outlets import AF, SCENARIOS, aggregate, load
 
 
@@ -26,7 +27,7 @@ class OutletTest(unittest.TestCase):
                 if n == 1:
                     frame = frame.drop(5)
                 frame.to_csv(Path(folder)/("ALL_D.csv.gz" if not n else f"ALL_D_trial{n}.csv.gz"),index=False)
-            q, spill, _ = load(Path(folder), inputs, labels)
+            q, spill, _ = load(daily_operations(Path(folder), inputs, labels), labels)
         monthly, annual, summary = aggregate(q)
         self.assertEqual(list(annual.index), [2000,2001])
         self.assertEqual(len(monthly),24)

@@ -3,7 +3,7 @@ from calendar import month_abbr
 import csv
 import ast
 import re
-from pathlib import Path
+import json
 
 import numpy as np
 import pandas as pd
@@ -117,15 +117,25 @@ def daily_operations(sim, inputs, trials):
         yield trial, dates, {name: operations(name, dates, frame) for name in PLANTS}
 
 
-def daily_power(sim, inputs, trials):
-    for trial, dates, records in daily_operations(sim, inputs, trials):
-        yield trial, dates, {p: records[p]["mw"] for p in PLANTS}
+def report_charts(sim, inputs, labels, colors, legend_ranks, stage):
+    """Compute each trial once, sharing daily flows across all report sections."""
+    from hcr_outlets import outlet_section
+    mapping = scenario_map(stage / "plot_hcr_irrm_plotly.py")
+    runs = {t: (dates, records) for t, dates, records in daily_operations(sim, inputs, TRIALS)}
+    power = {t: (dates, {p: records[p]["mw"] for p in PLANTS})
+             for t, (dates, records) in runs.items()}
+    out = stage / "tables"
+    out.mkdir()
+    energy = energy_section(((t, *power[t]) for t in mapping), mapping, out)
+    outlets = outlet_section(((t, *runs[t]) for t in mapping), mapping, out)
+    (stage / "sections.json").write_text(json.dumps([energy, outlets]), encoding="utf-8")
+    return power_charts(power, labels, colors, legend_ranks)
 
 
-def power_charts(sim, inputs, labels, colors, legend_ranks):
+def power_charts(runs, labels, colors, legend_ranks):
     import plotly.graph_objects as go
     monthly = {"Hills Creek": {}, "Lookout Point + Dexter": {}}
-    for trial, dates, power in daily_power(sim, inputs, TRIALS):
+    for trial, (dates, power) in runs.items():
         for name, values in (("Hills Creek", power["Hills Creek"]),
                              ("Lookout Point + Dexter", power["Lookout Point"] + power["Dexter"])):
             groups = pd.Series(values, index=dates).groupby(dates.to_period("M"))
@@ -209,16 +219,8 @@ def annual_rollup(daily, labels):
     return summary[list(SCENARIOS.values())], detail, required.index[~valid].tolist()
 
 
-def rollup(folder):
-    name = (folder / "watershed.txt").read_text(encoding="utf-8-sig").strip()
-    watershed = folder.parent / name
-    sim = watershed / "rss/HCR_IRRM_2027"
-    inputs = folder / "Hydropower_Estimate"
-    if not inputs.is_dir():
-        inputs = watershed / "scripts/ExternalPython/Hydropower_Estimate"
-    labels = scenario_map(folder / "plot_hcr_irrm_plotly.py")
-    print("Watershed", watershed, "Trial labels", labels)
-    summary, detail, excluded = annual_rollup(daily_power(sim, inputs, labels), labels)
+def energy_section(daily, labels, out):
+    summary, detail, excluded = annual_rollup(daily, labels)
     delta = summary.iloc[:, 1:].sub(summary.iloc[:, 0], axis=0)
     years = detail.index
     coverage = f"{len(years)} complete calendar years, {years.min()} to {years.max()}"
@@ -230,13 +232,10 @@ def rollup(folder):
     print(summary.to_string(float_format=lambda x: f"{x:,.2f}"))
     print("Change from no restriction (GWh/year)")
     print(delta.to_string(float_format=lambda x: f"{x:+,.2f}"))
-    out = folder / "output"
-    out.mkdir(exist_ok=True)
     summary.to_csv(out / "HCR_average_GWh_per_year.csv", index_label="Project")
     detail.columns = [" / ".join(c) for c in detail.columns]
     detail.to_csv(out / "HCR_annual_GWh.csv")
-    page = out / "HCR_hydropower.html"
-    page.write_text(f"""<!doctype html><meta charset="utf-8"><title>Hills Creek | Hydropower</title>
+    return f"""<!doctype html><meta charset="utf-8"><title>Hills Creek | Hydropower</title>
 <style>body{{font:17px/1.5 system-ui;color:#17364b;max-width:850px;margin:5% auto;padding:1rem}}
 table{{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}}
 th,td{{text-align:right;padding:10px;border-bottom:1px solid #bed1dd}}th:first-child{{text-align:left}}
@@ -252,9 +251,4 @@ Combined generation includes Hills Creek and Lookout Point only. Dexter is exclu
 <p>Daily estimates use simulated pool elevation and outflow, fixed tailwater and efficiency,
 turbine and generator capacity limits, and modeled spill adjustments. Annual energy sums daily
 MW × 24 hours. These estimates do not account for actual outages or market dispatch.
-Totals use unrounded values.</p>""", encoding="utf-8")
-    print(page)
-
-
-if __name__ == "__main__":
-    rollup(Path(__file__).resolve().parent)
+Totals use unrounded values.</p>"""

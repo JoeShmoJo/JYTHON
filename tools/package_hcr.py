@@ -5,7 +5,7 @@ import shutil
 import tempfile
 
 BUNDLE = Path(__file__).resolve().parents[1] / "HCR_IRRM_PLOTS"
-FILES = ("Build_Outlets.cmd", "hcr_outlets.py", "Build_Report.cmd", "README.md", "plot_settings.py", "rebuild_hcr_report.py",
+FILES = ("hcr_outlets.py", "Build_Report.cmd", "README.md", "plot_settings.py", "rebuild_hcr_report.py",
          "hcr_report_export.js", "hcr_report_power.py")
 LOCAL = tuple("plot_hcr_irrm_" + name + ".py" for name in
               ("dss", "plotly", "year_overlay", "monthly_volume"))
@@ -26,7 +26,7 @@ def assemble(source, watershed):
         (folder / "watershed.txt").write_text(watershed.name + "\n", encoding="utf-8")
         folder.rename(dest)
     print("Created", dest)
-    print("Copied 12 source and support files plus watershed.txt. No plots run.")
+    print("Copied 11 source and support files plus watershed.txt. No plots run.")
 
 
 if __name__ == "__main__":

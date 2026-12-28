@@ -146,13 +146,14 @@ def stage_sources(plots, stage, sim, inputs):
             if anchor not in code:
                 raise ValueError('Could not find the monthly plot insertion point')
             code = code.replace(anchor, (
-                '\nfrom hcr_report_power import power_charts\n'
-                f'charts.extend(power_charts(Path({str(sim)!r}), Path({str(inputs)!r}), labels, colors, legend_ranks))\n'
+                '\nfrom hcr_report_power import report_charts\n'
+                f'charts.extend(report_charts(Path({str(sim)!r}), Path({str(inputs)!r}), labels, colors, legend_ranks, Path({str(stage)!r})))\n'
                 + anchor
             ), 1)
         path.write_text(code, encoding="utf-8")
 
-    shutil.copyfile(Path(__file__).with_name("hcr_report_power.py"), stage / "hcr_report_power.py")
+    for module in ("hcr_report_power.py", "hcr_outlets.py"):
+        shutil.copyfile(Path(__file__).with_name(module), stage / module)
     for path in stage.glob("*.py"):
         compile(path.read_text(encoding="utf-8-sig"), str(path), "exec")
 
@@ -245,20 +246,30 @@ def main():
             raise FileNotFoundError(path)
     javascript = Path(__file__).with_name("hcr_report_export.js").read_text(encoding="utf-8")
     tabs, pages = [], []
+    target = plots / "output" / "HCR_IRRM_Report.html"
+    target.parent.mkdir(exist_ok=True)
+
+    def add_tab(title, content):
+        index = len(tabs)
+        tabs.append(f'<button type="button" data-page="{index}">{title}</button>')
+        pages.append(f'<template id="page-{index}"><iframe title="{title}" '
+                     f'srcdoc="{html.escape(content, quote=True)}"></iframe></template>')
+
     with TemporaryDirectory(prefix="hcr-report-") as temp:
         stage = Path(temp)
         stage_sources(plots, stage, sim, inputs)
-        for index, (script, filename, title) in enumerate(PAGES):
+        for script, filename, title in PAGES:
             subprocess.run([sys.executable, str(stage / script)], cwd=stage, check=True)
             matches = list(stage.rglob(filename))
             if len(matches) != 1:
                 raise ValueError(f"Expected one generated {filename}, found {len(matches)}")
             content = customize_page(matches[0].read_text(encoding="utf-8-sig"), javascript)
-            tabs.append(f'<button type="button" data-page="{index}">{title}</button>')
-            pages.append(f'<template id="page-{index}"><iframe title="{title}" '
-                         f'srcdoc="{html.escape(content, quote=True)}"></iframe></template>')
-    target = plots / "output" / "HCR_IRRM_Report.html"
-    target.parent.mkdir(exist_ok=True)
+            add_tab(title, content)
+        energy, outlets = json.loads((stage / "sections.json").read_text(encoding="utf-8"))
+        add_tab("Hydropower summary", energy)
+        add_tab("Regulating outlets", outlets + "<script>" + javascript + "</script>")
+        for table in (stage / "tables").iterdir():
+            shutil.copyfile(table, target.parent / table.name)
     temporary = target.with_suffix(".tmp")
     temporary.write_text(
         '<!doctype html><html lang="en"><meta charset="utf-8">'

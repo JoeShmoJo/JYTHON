@@ -19,9 +19,9 @@ Explicit paths still work via
 
 ## Regulating outlet assessment
 
-Run Build_Outlets.cmd to generate output/HCR_outlets.html and HCR_RO_*.csv
+Build_Report.cmd includes Hydropower summary and Regulating outlets tabs in the main report. It also writes HCR_RO_*.csv
 tables using the same watershed.txt, hydropower inputs and three HCR scenarios
-as the annual energy summary. No DSS reads are required. For each day the
+as the annual energy summary. The rollups reuse the monthly hydropower calculations. The main report still needs simulation.dss. For each day the
 turbine rating limits flow before the configured spill fraction is applied.
 The MW rating limits generation only. The reported RO proxy equals total
 outflow minus the resulting turbine flow. It includes spillway bypass.
