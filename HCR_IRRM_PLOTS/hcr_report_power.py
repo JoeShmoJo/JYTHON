@@ -96,7 +96,7 @@ def daily_operations(sim, inputs, trials):
         operating_mw = MW_PER_CFS_FT * efficiency.loc[name] * turbine_flow * head
         limit = np.interp(elevation, *ratings[name, "mw"], left=0)
         # The MW ceiling limits power, not the hydraulic rating of the turbine.
-        return dict(mw=np.minimum(operating_mw, limit) * (1 - spill),
+        return dict(elevation=elevation, mw=np.minimum(operating_mw, limit) * (1 - spill),
                     outflow=outflow, turbine=turbine_flow * (1 - spill),
                     excess=outflow - turbine_flow, ro_spill=turbine_flow * (spill - spillway),
                     spillway_spill=turbine_flow * spillway)
@@ -121,6 +121,7 @@ def daily_operations(sim, inputs, trials):
 def report_charts(sim, inputs, labels, colors, legend_ranks, stage):
     """Compute each trial once, sharing daily flows across all report sections."""
     from hcr_outlets import outlet_section
+    from hcr_spillway import spillway_section
     mapping = scenario_map(stage / "plot_hcr_irrm_plotly.py")
     runs = {t: (dates, records) for t, dates, records in daily_operations(sim, inputs, TRIALS)}
     power = {t: (dates, {p: records[p]["mw"] for p in PLANTS})
@@ -129,7 +130,8 @@ def report_charts(sim, inputs, labels, colors, legend_ranks, stage):
     out.mkdir()
     energy = energy_section(((t, *power[t]) for t in mapping), mapping, out)
     outlets = outlet_section(((t, *runs[t]) for t in mapping), mapping, out)
-    (stage / "sections.json").write_text(json.dumps([energy, outlets]), encoding="utf-8")
+    spillway = spillway_section(runs, mapping, inputs, out)
+    (stage / "sections.json").write_text(json.dumps([energy, outlets, spillway]), encoding="utf-8")
     return power_charts(power, labels, colors, legend_ranks)
 
 

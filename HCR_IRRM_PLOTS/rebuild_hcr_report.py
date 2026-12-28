@@ -153,7 +153,7 @@ def stage_sources(plots, stage, sim, inputs):
             ), 1)
         path.write_text(code, encoding="utf-8")
 
-    for module in ("hcr_report_power.py", "hcr_outlets.py"):
+    for module in ("hcr_report_power.py", "hcr_outlets.py", "hcr_spillway.py"):
         shutil.copyfile(Path(__file__).with_name(module), stage / module)
     for path in stage.glob("*.py"):
         compile(path.read_text(encoding="utf-8-sig"), str(path), "exec")
@@ -271,9 +271,10 @@ def main():
                 raise ValueError(f"Expected one generated {filename}, found {len(matches)}")
             content = customize_page(matches[0].read_text(encoding="utf-8-sig"), javascript)
             add_tab(title, content)
-        energy, outlets = json.loads((stage / "sections.json").read_text(encoding="utf-8"))
+        energy, outlets, spillway = json.loads((stage / "sections.json").read_text(encoding="utf-8"))
         add_tab("Hydropower summary", energy)
         add_tab("Regulating outlets", outlets + "<script>" + javascript + "</script>")
+        add_tab("LOP spillway", spillway + "<script>" + javascript + "</script>")
         for table in (stage / "tables").iterdir():
             shutil.copyfile(table, target.parent / table.name)
     temporary = target.with_suffix(".tmp")
