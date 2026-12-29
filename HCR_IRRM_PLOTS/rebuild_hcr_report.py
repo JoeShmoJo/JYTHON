@@ -166,6 +166,47 @@ def stage_sources(plots, stage, sim, inputs):
         compile(path.read_text(encoding="utf-8-sig"), str(path), "exec")
 
 
+def add_box_key(layout, traces):
+    """Use Plotly paper coordinates so the key survives zoom and PNG export."""
+    boxes = [t for t in traces if t.get("type") == "box"]
+    if not boxes:
+        return
+    extrema = all("lowerfence" in t and "upperfence" in t for t in boxes)
+    mean = all(t.get("boxmean", "mean" in t) for t in boxes)
+    rows = sum(t.get("showlegend", True) for t in traces)
+    top = 24 + 24 * rows if layout.get("showlegend", True) else 16
+    margin = layout.setdefault("margin", {})
+    margin["r"] = max(196, margin.get("r", 0))
+    layout["height"] = max(layout.get("height", 450),
+                           top + 184 + margin.get("t", 100) + margin.get("b", 80))
+    ink = "#304963"
+
+    def draw(x0, y0, x1, y1, dash="solid", box=False):
+        layout.setdefault("shapes", []).append(dict(
+            type="rect" if box else "line", xref="paper", yref="paper",
+            xsizemode="pixel", ysizemode="pixel", xanchor=1, yanchor=1,
+            x0=x0, x1=x1, y0=-top-y0, y1=-top-y1,
+            fillcolor="#dbe9f3", line=dict(color=ink, width=1.8, dash=dash)))
+
+    draw(42, 0, 42, 36)
+    draw(42, 114, 42, 150)
+    draw(32, 0, 52, 0)
+    draw(32, 150, 52, 150)
+    draw(25, 36, 59, 114, box=True)
+    draw(25, 84, 59, 84)
+    labels = [(0, "Maximum" if extrema else "Upper whisker"),
+              (36, "75th percentile"), (84, "Median"), (114, "25th percentile"),
+              (150, "Minimum" if extrema else "Lower whisker")]
+    if mean:
+        draw(25, 60, 59, 60, dash="dot")
+        labels.append((60, "Average"))
+    for offset, text in labels:
+        layout.setdefault("annotations", []).append(dict(
+            xref="paper", yref="paper", x=1, y=1, xshift=66, yshift=-top-offset,
+            xanchor="left", yanchor="middle", showarrow=False, text=text,
+            font=dict(size=13, color=ink)))
+
+
 def customize_page(content, javascript):
     # Also cover JS-created layouts outside literal Plotly.newPlot calls.
     content = content.replace("% of Years Storage Met or Exceeded", YEARS_AXIS_TITLE)
@@ -197,7 +238,18 @@ def customize_page(content, javascript):
             margin["r"] = max(180, margin.get("r", 0))
         title = layout.get("title", {})
         title = title.get("text", "") if isinstance(title, dict) else title
-        if "Boat Ramp Accessibility" in title:
+        add_box_key(layout, traces)
+        ylabel = layout.get("yaxis", {}).get("title", "")
+        ylabel = ylabel.get("text", "") if isinstance(ylabel, dict) else ylabel
+        if ylabel == "Monthly average generation (MW)":
+            layout["yaxis"]["title"] = dict(text="Monthly generation (MW)")
+        if re.search(r"boat ramp accessibility|accessible (?:boat )?ramps|boat ramps accessible",
+                     f"{title} {ylabel}", re.I):
+            axis = layout.setdefault("xaxis", {})
+            if isinstance(axis.get("title"), dict):
+                axis["title"]["text"] = "% of Year"
+            else:
+                axis["title"] = dict(text="% of Year")
             highest = max(
                 (value for trace in traces for value in trace.get("y", [])
                  if isinstance(value, (int, float)) and math.isfinite(value)),

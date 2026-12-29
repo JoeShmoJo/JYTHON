@@ -21,3 +21,26 @@ class LayoutTest(unittest.TestCase):
             self.assertEqual(result.count('"xanchor": "left", "yanchor": "top"'), count)
             self.assertEqual(result.count("EXPORT_TEST()"), 1)
             self.assertIn("plotly.js v", result.lower())
+
+    def test_ramp_title_and_box_key(self):
+        import json
+        import plotly.graph_objects as go
+
+        def render(title, ylabel, traces):
+            layout = dict(title=title, xaxis=dict(title="% Years"), yaxis=dict(title=ylabel))
+            call = 'Plotly.newPlot("plot",' + json.dumps(traces) + ',' + json.dumps(layout) + ',{})'
+            result = customize_page(call, "")
+            return json.loads("[" + result.split("(", 1)[1].split(")<script>")[0] + "]")[2]
+
+        ramp = render("Boat Ramp Accessibility", "Ramps", [{"y":[1, 2]}])
+        self.assertEqual(ramp["xaxis"]["title"]["text"], "% of Year")
+        self.assertNotIn("shapes", ramp)
+        layout = render("Power", "Monthly average generation (MW)",
+                        [dict(type="box", lowerfence=[1], upperfence=[5], boxmean=True)])
+        fig = go.Figure(layout=layout)
+        self.assertEqual(fig.layout.yaxis.title.text, "Monthly generation (MW)")
+        self.assertEqual({a.text for a in fig.layout.annotations},
+                         {"Minimum","Maximum","25th percentile","75th percentile","Median","Average"})
+        self.assertTrue(any(s.line.dash == "dot" for s in fig.layout.shapes))
+        raw = render("Volume", "KAF", [dict(type="box")])
+        self.assertIn("Upper whisker", [a["text"] for a in raw["annotations"]])
