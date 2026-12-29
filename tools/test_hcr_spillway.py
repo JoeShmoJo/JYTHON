@@ -17,6 +17,15 @@ class SpillwayTest(unittest.TestCase):
             self.assertEqual(fig.layout.shapes[0].y0, line)
             self.assertEqual(fig.layout.shapes[0].line.dash, "dash")
 
+    def test_annual_count_curve(self):
+        counts = pd.DataFrame({"a":[221, 0, 220, 0, None]})
+        fig = duration(counts, 887.5, days_above=True)
+        self.assertEqual(list(fig.data[0].x), [0,50,75,100])
+        self.assertEqual(list(fig.data[0].y), [0,0,220,221])
+        self.assertEqual(fig.layout.xaxis.title.text, "% Years")
+        self.assertEqual(fig.data[0].text[2], "220 days")
+        self.assertFalse(fig.layout.shapes)
+
     def test_dates_and_thresholds(self):
         dates = pd.date_range("2000-03-11", "2000-10-17")
         levels = pd.DataFrame(887.0, index=dates, columns=["a","b","c"])
@@ -25,6 +34,7 @@ class SpillwayTest(unittest.TestCase):
         levels.loc["2000-10-17","c"] = 891
         result = evaluate(levels,887.5)
         self.assertEqual(result.plot_day.tolist(),[0,219,220])
+        self.assertEqual(result.days_above_crest.tolist(), [0,1,1])
         self.assertTrue(pd.isna(result.days_to_crest.iloc[2]))
         self.assertEqual(result.status.iloc[2],"Not reached")
         self.assertAlmostEqual(result.pct_above_crest.iloc[2],100/221)

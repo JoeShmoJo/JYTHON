@@ -31,7 +31,7 @@ def evaluate(elevations, crest):
     return pd.DataFrame(rows)
 
 
-def duration(frame, crest, timing=False):
+def duration(frame, crest, timing=False, *, days_above=False):
     fig = go.Figure()
     for i, label in enumerate(frame):
         values = frame[label].dropna()
@@ -41,7 +41,7 @@ def duration(frame, crest, timing=False):
         x = [0] + (100 * np.cumsum(counts) / len(values)).tolist()
         y = [levels[0]] + levels.tolist()
         notes = [("Not reached before Oct 17" if v == CUTOFF else f"Day {v:g}")
-                 if timing else f"{v:.2f} ft" for v in y]
+                 if timing else f"{v:g} days" if days_above else f"{v:.2f} ft" for v in y]
         fig.add_scatter(x=x, y=y, mode="lines", name=LEGEND[i],
                         line=dict(color=COLORS[i], width=2, shape="vh", simplify=False),
                         text=notes, hovertemplate="%{x:.2f}% · %{text}<extra>%{fullData.name}</extra>")
@@ -50,8 +50,14 @@ def duration(frame, crest, timing=False):
                            xref="paper", yref="paper", x=.5, y=.5)
     title = (f"Lookout Point · First reach of {crest:g} ft" if timing else
              "Lookout Point · March 11–October 17")
+    if days_above:
+        title = f"Lookout Point · Days above {crest:g} ft · March 11–October 17"
     fig.update_layout(template="plotly_white", height=490, title=dict(text=title, x=.5),
-                      xaxis=dict(title="% Years" if timing else "% Time", range=[0,100], dtick=10))
+                      xaxis=dict(title="% Years" if timing or days_above else "% Time", range=[0,100], dtick=10))
+    if days_above:
+        fig.update_yaxes(title="Days above spillway crest", range=[-3,225],
+                         tickvals=[0,30,60,90,120,150,180,210,221])
+        return fig
     if timing:
         fig.update_yaxes(title="Days after March 11", range=[-6,244],
                          tickvals=[0,30,60,90,120,150,180,CUTOFF])
@@ -67,9 +73,9 @@ def duration(frame, crest, timing=False):
     return fig
 
 
-def plot(frame, crest, timing=False):
-    return duration(frame, crest, timing).to_html(
-        full_html=False, include_plotlyjs=not timing,
+def plot(frame, crest, timing=False, *, days_above=False):
+    return duration(frame, crest, timing, days_above=days_above).to_html(
+        full_html=False, include_plotlyjs=not (timing or days_above),
         config={"displaylogo":False, "modeBarButtonsToRemove":["toImage"]})
 
 
@@ -102,6 +108,7 @@ def spillway_section(runs, mapping, inputs, out):
     dates = elevations.index
     md = dates.month * 100 + dates.day
     daily = elevations.loc[dates.year.isin(years) & (md >= 311) & (md <= 1017)]
+    counts = data.pivot(index="year", columns="scenario", values="days_above_crest")[elevations.columns]
     annual = data.pivot(index="year", columns="scenario", values="plot_day")[elevations.columns]
     return f"""<!doctype html><meta charset="utf-8"><title>Lookout Point spillway</title>
 <style>body{{font:16px/1.5 system-ui;color:#17364b;max-width:1300px;margin:2% auto;padding:1rem}}
@@ -110,11 +117,12 @@ th,td{{text-align:right;padding:10px;border-bottom:1px solid #bed1dd}}th:first-c
 thead{{background:#143955;color:white}}button{{padding:5px 12px}}</style>
 <h1>Lookout Point spillway and pool elevation</h1>
 <p>March 11 through October 17 covers 221 days. The spillway rating starts at {crest:g} ft.
-Both curves rank values from lowest to highest. Pool elevation alone does not indicate actual spill.</p>
+Annual counts include only days strictly above the crest. All curves rank values from lowest to highest. Pool elevation alone does not indicate actual spill.</p>
 <p>First reach uses March 11 through October 16. Day 0 includes pools already at or above the crest.
 The dashed line marks years without a qualifying day. Each comparison uses complete windows
 shared by the three scenarios. Missing windows are omitted.</p>
 {table.to_html(index=False,border=0,float_format=lambda n:f"{n:.1f}",na_rep="—")}
 <header></header>
 {plot(daily, crest)}
-{plot(annual, crest, timing=True)}"""
+{plot(annual, crest, timing=True)}
+{plot(counts, crest, days_above=True)}"""
