@@ -139,6 +139,22 @@
     const dry = entries.filter(e => Number.isFinite(volumes[e.year]))
       .sort((a,b) => volumes[a.year] - volumes[b.year] || a.year - b.year);
     const ranks = new Map(dry.map((e,i) => [e.year, i+1]));
+    const detail = year => ranks.has(year)
+      ? " · #" + ranks.get(year) + " · " + Math.round(volumes[year]).toLocaleString("en-US") + " KAF"
+      : " · unranked";
+    if (!select) {
+      Object.assign(container.style, {
+        display:"grid", gridTemplateColumns:"repeat(auto-fit, minmax(5.4em, 1fr))",
+        gridAutoFlow:"row", gridTemplateRows:"none", gap:"4px", width:"100%",
+        minWidth:"0", boxSizing:"border-box", overflow:"auto"
+      });
+      for (const {node, year} of entries) {
+        Object.assign(node.style, {display:"flex", alignItems:"center", gap:"4px",
+          width:"auto", margin:"0", whiteSpace:"nowrap", fontVariantNumeric:"tabular-nums"});
+        node.title = year + detail(year);
+        node.querySelector("input").setAttribute("aria-label", node.title);
+      }
+    }
     const order = document.createElement("select");
     order.add(new Option("Calendar year", "calendar"));
     order.add(new Option("Driest to wettest", "dry"));
@@ -158,10 +174,7 @@
       const slots = [...container.children].filter(n => entries.some(e => e.node === n))
         .map(n => n.parentNode.insertBefore(document.createComment("year"), n));
       sorted.forEach(({node, year, caption, original}, i) => {
-        const rank = ranks.get(year);
-        const suffix = rank ? " · #" + rank + " · " + Math.round(volumes[year]).toLocaleString("en-US") + " KAF"
-                            : " · unranked";
-        caption.textContent = original + (order.value === "calendar" ? "" : suffix);
+        if (select) caption.textContent = original + (order.value === "calendar" ? "" : detail(year));
         slots[i].replaceWith(node);
       });
       if (select) for (const option of select.options) option.selected = selected.includes(option);
@@ -188,11 +201,6 @@
   }
   for (const [group, entries] of lists) {
     if (entries.length < 2) continue;
-    for (const entry of entries) {
-      entry.caption = document.createElement("span");
-      entry.node.append(entry.caption);
-      entry.original = "";
-    }
     install(group, entries);
   }
 })();
