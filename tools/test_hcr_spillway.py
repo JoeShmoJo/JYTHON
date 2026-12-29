@@ -11,8 +11,9 @@ class SpillwayTest(unittest.TestCase):
     def test_duration(self):
         for timing, axis, line in [(False, "% Time", 887.5), (True, "% Years", 220)]:
             fig = duration(pd.DataFrame({"a":[220, 0, 10, 10, None]}), 887.5, timing)
-            self.assertEqual(list(fig.data[0].x), [0,25,75,100])
-            self.assertEqual(list(fig.data[0].y), [0,0,10,220])
+            self.assertEqual(list(fig.data[0].x), [0,25,50,75,100])
+            self.assertEqual(list(fig.data[0].y), [0,0,10,10,220])
+            self.assertEqual(fig.data[0].line.shape, "linear")
             self.assertEqual(fig.layout.xaxis.title.text, axis)
             self.assertEqual(fig.layout.shapes[0].y0, line)
             self.assertEqual(fig.layout.shapes[0].line.dash, "dash")
@@ -20,10 +21,10 @@ class SpillwayTest(unittest.TestCase):
     def test_annual_count_curve(self):
         counts = pd.DataFrame({"a":[221, 0, 220, 0, None]})
         fig = duration(counts, 887.5, days_above=True)
-        self.assertEqual(list(fig.data[0].x), [0,50,75,100])
-        self.assertEqual(list(fig.data[0].y), [0,0,220,221])
+        self.assertEqual(list(fig.data[0].x), [0,25,50,75,100])
+        self.assertEqual(list(fig.data[0].y), [0,0,0,220,221])
         self.assertEqual(fig.layout.xaxis.title.text, "% Years")
-        self.assertEqual(fig.data[0].text[2], "220 days")
+        self.assertEqual(fig.data[0].text[3], "220 days")
         self.assertFalse(fig.layout.shapes)
 
     def test_dates_and_thresholds(self):

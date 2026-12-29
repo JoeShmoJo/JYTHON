@@ -37,13 +37,14 @@ def duration(frame, crest, timing=False, *, days_above=False):
         values = frame[label].dropna()
         if values.empty:
             continue
-        levels, counts = np.unique(values, return_counts=True)
-        x = [0] + (100 * np.cumsum(counts) / len(values)).tolist()
+        # Keep every rank so a tie spans only its own observations.
+        levels = np.sort(values.to_numpy())
+        x = (100 * np.arange(len(levels) + 1) / len(levels)).tolist()
         y = [levels[0]] + levels.tolist()
         notes = [("Not reached before Oct 17" if v == CUTOFF else f"Day {v:g}")
                  if timing else f"{v:g} days" if days_above else f"{v:.2f} ft" for v in y]
         fig.add_scatter(x=x, y=y, mode="lines", name=LEGEND[i],
-                        line=dict(color=COLORS[i], width=2, shape="vh", simplify=False),
+                        line=dict(color=COLORS[i], width=2, shape="linear", simplify=False),
                         text=notes, hovertemplate="%{x:.2f}% · %{text}<extra>%{fullData.name}</extra>")
     if not fig.data:
         fig.add_annotation(text="No complete seasons across all scenarios", showarrow=False,

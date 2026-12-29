@@ -46,3 +46,14 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(ro["yaxis"]["title"]["text"], "Monthly release (cfs)")
         raw = render("Volume", "KAF", [dict(type="box")])
         self.assertIn("Upper whisker", [a["text"] for a in raw["annotations"]])
+
+    def test_cached_duration_lines(self):
+        import json
+        for label in ("% Years", "% of Year", "% Time", "Date"):
+            layout = {"xaxis":{"title":{"text":label}}}
+            traces = [{"type":"scatter","line":{"shape":"vh"},"x":[25,100],"y":[12,8]}]
+            page = 'Plotly.newPlot("p",' + json.dumps(traces) + ',' + json.dumps(layout) + ',{})'
+            result = customize_page(page, "")
+            data = json.loads("[" + result.split("(",1)[1].split(")<script>")[0] + "]")[1]
+            self.assertEqual(data[0]["line"]["shape"], "vh" if label=="Date" else "linear")
+            self.assertEqual(data[0]["y"], [12,8])

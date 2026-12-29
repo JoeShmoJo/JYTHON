@@ -221,7 +221,8 @@ def customize_page(content, javascript):
     for call in re.finditer(r'Plotly\.newPlot\(\s*(?=")', content):
         try:
             _, end = arg(call.end())
-            traces, end = arg(content.index(",", end) + 1)
+            trace_start = content.index(",", end) + 1
+            traces, end = arg(trace_start)
             start = content.index(",", end) + 1
             layout, end = arg(start)
             config, end = arg(content.index(",", end) + 1)
@@ -265,6 +266,22 @@ def customize_page(content, javascript):
             config.setdefault("edits", {})["legendPosition"] = True
         config["modeBarButtonsToRemove"] = list(dict.fromkeys(
             [*config.get("modeBarButtonsToRemove", []), "toImage"]))
+        # Apply after loading cached pages, including the legacy annual peak plots.
+        changed = False
+        for trace in traces:
+            axis = layout.get("xaxis" + trace.get("xaxis", "x")[1:], {})
+            label = axis.get("title", "")
+            label = label.get("text", "") if isinstance(label, dict) else label
+            if not re.search(r"%|percent", label or "", re.I):
+                continue
+            if trace.get("type", "scatter") not in ("scatter", "scattergl"):
+                continue
+            line = trace.get("line", {})
+            if line.get("shape") in ("vh", "hv", "hvh", "vhv"):
+                line["shape"] = "linear"
+                changed = True
+        if changed:
+            edits.append((trace_start, start, json.dumps(traces) + ","))
         edits.append((start, end, json.dumps(layout) + ", " + json.dumps(config)))
 
     if not edits:
