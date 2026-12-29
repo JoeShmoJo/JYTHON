@@ -123,3 +123,76 @@
     titleOption.after(jump);
   }
 })();
+
+// Reorder existing controls so trial selections and chart event handlers survive.
+(() => {
+  const volumes = window.hcrSalem;
+  if (!volumes) return;
+  const yearOf = el => {
+    for (const text of [el.value, el.textContent]) {
+      const match = String(text).trim().match(/^(?:(?:WY|RY|Year)\s*)?((?:19|20)\d{2})$/i);
+      if (match) return Number(match[1]);
+    }
+  };
+  function install(container, entries, select) {
+    if (entries.length < 2) return;
+    const dry = entries.filter(e => Number.isFinite(volumes[e.year]))
+      .sort((a,b) => volumes[a.year] - volumes[b.year] || a.year - b.year);
+    const ranks = new Map(dry.map((e,i) => [e.year, i+1]));
+    const order = document.createElement("select");
+    order.add(new Option("Calendar year", "calendar"));
+    order.add(new Option("Driest to wettest", "dry"));
+    order.add(new Option("Wettest to driest", "wet"));
+    const label = document.createElement("label");
+    label.style.cssText = "display:inline-block;margin:6px 12px;font-size:14px";
+    label.append("Year order ", order, " · Salem unregulated flow, Feb–Aug");
+    const anchor = container.closest("label") || container;
+    if (anchor === document.body) anchor.prepend(label);
+    else anchor.before(label);
+    order.onchange = () => {
+      const selected = select && [...select.selectedOptions];
+      const sorted = order.value === "calendar" ? entries : [
+        ...(order.value === "dry" ? dry : [...dry].reverse()),
+        ...entries.filter(e => !ranks.has(e.year))
+      ];
+      const slots = [...container.children].filter(n => entries.some(e => e.node === n))
+        .map(n => n.parentNode.insertBefore(document.createComment("year"), n));
+      sorted.forEach(({node, year, caption, original}, i) => {
+        const rank = ranks.get(year);
+        const suffix = rank ? " · #" + rank + " · " + Math.round(volumes[year]).toLocaleString("en-US") + " KAF"
+                            : " · unranked";
+        caption.textContent = original + (order.value === "calendar" ? "" : suffix);
+        slots[i].replaceWith(node);
+      });
+      if (select) for (const option of select.options) option.selected = selected.includes(option);
+      container.scrollTop = 0;
+    };
+  }
+  for (const select of document.querySelectorAll("select")) {
+    const entries = [...select.children].filter(n => n.tagName === "OPTION" && yearOf(n))
+      .map(node => {
+        node.value = node.value;
+        return {node, year:yearOf(node), caption:node, original:node.textContent};
+      });
+    install(select, entries, select);
+  }
+  const lists = new Map();
+  for (const box of document.querySelectorAll('input[type="checkbox"]')) {
+    const node = box.closest("label");
+    if (!node) continue;
+    const year = yearOf(box) || yearOf(node);
+    if (!year) continue;
+    const group = node.parentElement;
+    if (!lists.has(group)) lists.set(group, []);
+    lists.get(group).push({node, year});
+  }
+  for (const [group, entries] of lists) {
+    if (entries.length < 2) continue;
+    for (const entry of entries) {
+      entry.caption = document.createElement("span");
+      entry.node.append(entry.caption);
+      entry.original = "";
+    }
+    install(group, entries);
+  }
+})();

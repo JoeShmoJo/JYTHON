@@ -57,3 +57,15 @@ the relevant scripts. Changes to spill rules or trial archives only refresh oper
 An unchanged build still assembles HTML and restores missing CSVs. Keep the original
 input files available. To force a clean read after replacing a file with identical
 size and timestamp, rename .hcr_cache before building. Keep caches local.
+
+## Year order
+
+Year selectors default to their original order. Choose driest or wettest first
+to see rank and February–August unregulated Salem volume in thousand acre-feet.
+Rank 1 is the driest complete season among the listed years. Missing seasons
+remain at the end. Sorting leaves the selected years and plot statistics intact.
+
+A watershed-root Daily_Unreg.csv with Date and SLM_Unreg (daily cfs) takes
+precedence. The portable fallback Salem_years.csv was derived with salem_years.volumes
+from Willamette_FIRO commit 5e1c7592, Post_Process_Metrics/data/wat/20261221_095802/Daily_Unreg.csv.
+See output/Salem_years.csv for all complete years ranked across the source record.

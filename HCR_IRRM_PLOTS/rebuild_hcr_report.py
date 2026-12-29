@@ -12,6 +12,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from hcr_report_power import SPILL_CONFIG
+from salem_years import salem_data
 from plot_settings import apply_axis_titles, YEARS_AXIS_TITLE
 
 PAGES = (
@@ -337,6 +338,8 @@ def main():
     tabs, pages = [], []
     target = plots / "output" / "HCR_IRRM_Report.html"
     target.parent.mkdir(exist_ok=True)
+    volumes = salem_data(watershed, target.parent)
+    javascript = "window.hcrSalem = " + json.dumps(volumes, allow_nan=False) + ";\n" + javascript
 
     def add_tab(title, content):
         index = len(tabs)
