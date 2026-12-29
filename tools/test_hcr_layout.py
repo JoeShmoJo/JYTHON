@@ -42,5 +42,7 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual({a.text for a in fig.layout.annotations},
                          {"Minimum","Maximum","25th percentile","75th percentile","Median","Average"})
         self.assertTrue(any(s.line.dash == "dot" for s in fig.layout.shapes))
+        ro = render("Estimated RO use", "Monthly average release (cfs)", [dict(type="box")])
+        self.assertEqual(ro["yaxis"]["title"]["text"], "Monthly release (cfs)")
         raw = render("Volume", "KAF", [dict(type="box")])
         self.assertIn("Upper whisker", [a["text"] for a in raw["annotations"]])

@@ -243,6 +243,8 @@ def customize_page(content, javascript):
         ylabel = ylabel.get("text", "") if isinstance(ylabel, dict) else ylabel
         if ylabel == "Monthly average generation (MW)":
             layout["yaxis"]["title"] = dict(text="Monthly generation (MW)")
+        elif ylabel == "Monthly average release (cfs)":
+            layout["yaxis"]["title"] = dict(text="Monthly release (cfs)")
         if re.search(r"boat ramp accessibility|accessible (?:boat )?ramps|boat ramps accessible",
                      f"{title} {ylabel}", re.I):
             axis = layout.setdefault("xaxis", {})
