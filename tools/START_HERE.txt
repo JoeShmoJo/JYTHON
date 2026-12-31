@@ -1,0 +1,36 @@
+DYNAMIC CAPTIONS  |  Windows and Miniforge
+
+ONE TIME
+1. Extract the entire ZIP to a local folder. Keep the files together.
+2. Double-click Setup_Captions.cmd. Wait for "Ready".
+   If Miniforge is not found, open Miniforge Prompt from the Start menu.
+   Drag Setup_Captions.cmd into the prompt and press Enter.
+
+Setup uses conda-forge to install Python 3.12 and python-docx 1.2.0 under
+%LOCALAPPDATA%\DynamicCaptions\env-312. It leaves your base environment alone.
+Setup needs network access to conda-forge. Conversion runs locally offline.
+
+EACH DOCUMENT
+1. Save and close the original .docx. Choose a folder you can write to.
+2. Drop ONE document onto Convert_Captions.cmd. Alternatively, double-click
+   the launcher, paste the full document path and press Enter.
+3. Look beside the original for Report_DYNAMIC.docx and
+   Report_DYNAMIC_audit.txt. Repeat runs use numbered filenames.
+4. Read CHECK FIRST and the reference map. Check each reference against
+   the intended caption. The audit checks field structure, not author intent.
+5. Open the new copy in Word. Press Ctrl+A, then F9 twice. Review the
+   numbers, links, field errors and page layout before saving.
+
+Use static captions numbered separately in order starting at 1, such as
+"Figure 1: Project location" and "Table 1: Reservoir data". References can
+include "Figure 1" or "Tables 1 and 2". Ranges link only printed endpoints.
+Only main text and table cells are covered. Check headers, footers, notes,
+text boxes and nonstandard numbering yourself. Existing dynamic captions,
+tracked changes and complex fields can stop conversion. Read the audit,
+correct the static source if necessary, and rerun on that source.
+
+TROUBLESHOOTING
+If setup cannot access conda-forge, contact your IT team. If a previous
+setup was interrupted, close the tool and rename its env-312 folder under
+%LOCALAPPDATA%\DynamicCaptions before retrying. Never rename your Miniforge
+installation. If launchers are blocked, ask IT about approved script use.
