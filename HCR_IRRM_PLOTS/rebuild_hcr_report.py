@@ -95,6 +95,33 @@ add_annual_maximum_elevation()
 
 '''
 
+def add_albany_misses(code):
+    """Mirror the local Salem calculation in the temporary DSS helper only."""
+    import ast
+    title = "Minimum Flow Targets Missed per Year for Salem"
+    if title.replace("Salem", "Albany") in code:
+        return code
+    lines = code.splitlines(keepends=True)
+    for call in ast.walk(ast.parse(code)):
+        if not isinstance(call, ast.Call) or getattr(call.func, "id", "") != "plot_targets_missed_multi":
+            continue
+        if not any(isinstance(n, ast.Constant) and n.value == title for n in ast.walk(call)):
+            continue
+        start = next((i for i in reversed(range(call.lineno - 1))
+                      if re.match(r"\s*curves_salem_missed\s*[:=]", lines[i])), None)
+        if start is None:
+            break
+        block = "".join(lines[start:call.end_lineno])
+        if not all(key in block for key in ("SLM_flow", "SLM_target", "compute_targets_missed_by_year(")):
+            break
+        albany = (block.replace("SLM_flow", "ALB_flow").replace("SLM_target", "ALB_target")
+                  .replace("curves_salem_missed", "curves_albany_missed")
+                  .replace("Salem", "Albany").replace("9_Albany_", "9b_Albany_"))
+        lines.insert(call.end_lineno, "\n" + albany + "\n")
+        return "".join(lines)
+    raise ValueError("Could not identify Salem missed-target calculation in plot_hcr_irrm_dss.py")
+
+
 def stage_sources(plots, stage, sim, inputs):
     filenames = ["plot_hcr_irrm_dss.py", *(item[0] for item in PAGES)]
     for name in filenames:
@@ -104,7 +131,7 @@ def stage_sources(plots, stage, sim, inputs):
     code, count = re.subn(r'(["\']Packard Creek["\']\s*:\s*)\d+(?:\.\d+)?', r'\g<1>1447', code)
     if count != 1:
         raise ValueError("Could not find the Packard Creek boat ramp in the DSS script")
-    helper.write_text(code, encoding="utf-8")
+    helper.write_text(add_albany_misses(code), encoding="utf-8")
 
     scenarios = {name: {"fpart": f"ALL_D-----{number}", "dss_path": str(sim / "simulation.dss")}
                  for number, name in enumerate(("baseline", "alt1", "alt2", "alt3"))}
