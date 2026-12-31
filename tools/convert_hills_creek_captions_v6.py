@@ -24,22 +24,32 @@ def element(tag, **attrs):
 
 
 def replace_number(p, start, end, name, kind, ident):
-    # Work backwards. Only split the plain runs containing the literal digits.
-    runs = []
+    # Locate exact w:t slices using the installed python-docx text semantics.
+    # Assigning Run.text would silently discard drawings, breaks and markers.
+    slices = []
     pos = 0
     for run in p.runs:
         stop = pos + len(run.text)
-        if pos < end and stop > start and run.text:
-            check(all(child.tag in (qn("w:rPr"), qn("w:t"), qn("w:tab"), qn("w:br"), qn("w:cr"))
-                      for child in run._r), "Number shares a run with embedded content")
-            runs.append((run, max(0,start-pos), min(end-pos,len(run.text))))
+        if pos < end and stop > start:
+            cursor = pos
+            for child in run._r:
+                if child.tag == qn("w:rPr"):
+                    continue
+                if child.tag == qn("w:t"):
+                    text = child.text or ""
+                    if text and cursor < end and cursor + len(text) > start:
+                        slices.append((run, child, max(0,start-cursor), min(len(text),end-cursor)))
+                else:
+                    probe = element("r")
+                    probe.append(deepcopy(child))
+                    text = probe.text
+                cursor += len(text)
+            check(cursor == stop, "Cannot map run to visible text")
         pos = stop
-    check(runs, "No editable number")
-    first, left, _ = runs[0]
-    last, _, right = runs[-1]
-    number = "".join(r.text[a:b] for r,a,b in runs)
+    check(slices, "No editable number")
+    first, anchor, left, right = slices[0]
+    number = "".join(t.text[a:b] for _,t,a,b in slices)
     check(number == p.text[start:end] and number.isdigit(), "Number offset mismatch")
-    tail = last.text[right:]
     def styled():
         node = element("r")
         if first._r.rPr is not None:
@@ -62,13 +72,28 @@ def replace_number(p, start, end, name, kind, ident):
         nodes.append(node)
     if kind:
         nodes.append(element("bookmarkEnd", id=ident))
-    if first is last and tail:
-        from docx.text.run import Run
-        suffix = Run(styled(), p)
-        suffix.text = tail
-        nodes.append(suffix._r)
-    for run,a,b in runs:
-        run.text = run.text[:a] + (run.text[b:] if run is not first else "")
+    def set_text(t, value):
+        t.text = value
+        if value != value.strip():
+            t.set(qn("xml:space"), "preserve")
+
+    # Preserve all siblings exactly once and in order, even when a later
+    # portion of the same run contains more digits or an embedded object.
+    for _, t, a, b in slices[1:]:
+        set_text(t, t.text[:a] + t.text[b:])
+    tail = anchor.text[right:]
+    following = list(anchor.itersiblings())
+    if tail or following:
+        suffix = styled()
+        suffix.attrib.update(first._r.attrib)
+        if tail:
+            rest = deepcopy(anchor)
+            set_text(rest, tail)
+            suffix.append(rest)
+        for child in following:
+            suffix.append(child)
+        nodes.append(suffix)
+    set_text(anchor, anchor.text[:left])
     for node in reversed(nodes):
         first._r.addnext(node)
 
