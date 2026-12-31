@@ -1,10 +1,15 @@
-DYNAMIC CAPTIONS  |  Windows and Miniforge
+DYNAMIC CAPTIONS  |  Windows with Anaconda, Miniconda or Miniforge
 
 ONE TIME
 1. Extract the entire ZIP to a local folder. Keep the files together.
 2. Double-click Setup_Captions.cmd. Wait for "Ready".
-   If Miniforge is not found, open Miniforge Prompt from the Start menu.
+   If Conda is not found, open Anaconda Prompt (also used for Miniconda)
+   or Miniforge Prompt from the Start menu.
    Drag Setup_Captions.cmd into the prompt and press Enter.
+
+If you have several installations, run setup from your preferred prompt.
+Setup checks the active prompt first, then PATH, then common install folders.
+An existing working Dynamic Captions environment is reused.
 
 Setup uses conda-forge to install Python 3.12 and python-docx 1.2.0 under
 %LOCALAPPDATA%\DynamicCaptions\env-312. It leaves your base environment alone.
@@ -32,5 +37,5 @@ correct the static source if necessary, and rerun on that source.
 TROUBLESHOOTING
 If setup cannot access conda-forge, contact your IT team. If a previous
 setup was interrupted, close the tool and rename its env-312 folder under
-%LOCALAPPDATA%\DynamicCaptions before retrying. Never rename your Miniforge
+%LOCALAPPDATA%\DynamicCaptions before retrying. Never rename your Conda
 installation. If launchers are blocked, ask IT about approved script use.

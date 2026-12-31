@@ -2,14 +2,17 @@
 setlocal EnableExtensions DisableDelayedExpansion
 set "ENV_DIR=%LOCALAPPDATA%\DynamicCaptions\env-312"
 set "CONDA_BIN="
-for %%D in ("%USERPROFILE%\miniforge3" "%LOCALAPPDATA%\miniforge3" "%LOCALAPPDATA%\Programs\miniforge3" "%ProgramData%\miniforge3" "C:\Miniforge3") do (
-    if not defined CONDA_BIN if exist "%%~D\Scripts\conda.exe" set "CONDA_BIN=%%~D\Scripts\conda.exe"
-)
 if defined CONDA_EXE if exist "%CONDA_EXE%" set "CONDA_BIN=%CONDA_EXE%"
+if not defined CONDA_BIN for %%F in (conda.exe) do set "CONDA_BIN=%%~$PATH:F"
+for %%D in ("%USERPROFILE%" "%LOCALAPPDATA%" "%LOCALAPPDATA%\Programs" "%ProgramData%" "%ProgramFiles%" "%SystemDrive%\.") do (
+    for %%N in (Miniforge3 Miniconda3 Anaconda3) do (
+        if not defined CONDA_BIN if exist "%%~D\%%N\Scripts\conda.exe" set "CONDA_BIN=%%~D\%%N\Scripts\conda.exe"
+    )
+)
 if exist "%ENV_DIR%\python.exe" goto verify
 if exist "%ENV_DIR%" goto incomplete
 if not defined CONDA_BIN (
-    echo Open Miniforge Prompt from Start. Drag Setup_Captions.cmd into that window and press Enter.
+    echo Open Anaconda Prompt or Miniforge Prompt from Start. Drag Setup_Captions.cmd into that window and press Enter.
     goto failed
 )
 echo Creating a private environment for Dynamic Captions.
